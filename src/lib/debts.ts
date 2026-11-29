@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import type { Debt } from "@/lib/types";
+import type { Debt, DebtTxn } from "@/lib/types";
 
 export const getDebts = cache(async (includeSettled = false): Promise<Debt[]> => {
   try {
@@ -24,4 +24,29 @@ export function debtTotals(debts: Debt[]) {
     else lent += Number(d.remaining);
   }
   return { owe, lent, net: lent - owe };
+}
+
+/** Loan-linked transactions grouped by debt id, oldest first.
+ * Empty when supabase/loans.sql (debt_id column) has not been applied yet. */
+export async function getDebtTxns(debtIds: string[]): Promise<Map<string, DebtTxn[]>> {
+  const out = new Map<string, DebtTxn[]>();
+  if (debtIds.length === 0) return out;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("id,debt_id,account_id,date,type,amount,description")
+      .in("debt_id", debtIds)
+      .order("date", { ascending: true })
+      .order("created_at", { ascending: true });
+    if (error) return out;
+    for (const t of (data ?? []) as DebtTxn[]) {
+      const list = out.get(t.debt_id) ?? [];
+      list.push(t);
+      out.set(t.debt_id, list);
+    }
+  } catch {
+    // ignore — history is optional
+  }
+  return out;
 }

@@ -30,6 +30,7 @@ export interface Transaction {
   transfer_group_id?: string | null;
   is_transfer?: boolean;
   household_id?: string | null;
+  debt_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -97,6 +98,17 @@ export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
   mobile: "Mobile wallet",
   cash: "Cash",
 };
+
+/** A loan-linked transaction (the loan itself, a repayment or a collection). */
+export interface DebtTxn {
+  id: string;
+  debt_id: string;
+  account_id: string;
+  date: string;
+  type: TxType;
+  amount: number;
+  description: string;
+}
 
 export const DEBT_KIND_LABEL: Record<DebtKind, string> = {
   owe: "I owe",
