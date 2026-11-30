@@ -19,6 +19,7 @@ export default function TxFilters({ accounts }: { accounts: Account[] }) {
     const next = new URLSearchParams(params.toString());
     if (value) next.set(key, value);
     else next.delete(key);
+    next.delete("page");
     startTransition(() => {
       router.replace(`${pathname}?${next.toString()}`);
     });
@@ -51,7 +52,19 @@ export default function TxFilters({ accounts }: { accounts: Account[] }) {
           className="input pl-9"
         />
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div>
+          <label className="label">Type</label>
+          <select
+            defaultValue={params.get("type") ?? "expense"}
+            onChange={(e) => update("type", e.target.value === "expense" ? "" : e.target.value)}
+            className="input"
+          >
+            <option value="expense">Expenses</option>
+            <option value="income">Income</option>
+            <option value="all">All types</option>
+          </select>
+        </div>
         <div>
           <label className="label">Month</label>
           <input

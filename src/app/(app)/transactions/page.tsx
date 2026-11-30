@@ -1,29 +1,43 @@
-import { getAccounts, getTransactions } from "@/lib/data";
-import { totals } from "@/lib/balances";
+import { getAccounts, getTransactionsPage, getTransactionsSum } from "@/lib/data";
 import { formatBDT } from "@/lib/money";
 import { Empty } from "@/components/ui";
 import TxFilters from "@/components/TxFilters";
 import ActivityTable from "@/components/ActivityTable";
+import Pager from "@/components/Pager";
+
+const PAGE_SIZE = 25;
 
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; account?: string; q?: string }>;
+  searchParams: Promise<{
+    month?: string;
+    account?: string;
+    q?: string;
+    type?: string;
+    page?: string;
+  }>;
 }) {
   const sp = await searchParams;
-  const [accounts, txns] = await Promise.all([
+  const type: "income" | "expense" | undefined =
+    sp.type === "all" ? undefined : sp.type === "income" ? "income" : "expense";
+  const page = Math.max(1, Number(sp.page) || 1);
+  const filter = { month: sp.month, accountId: sp.account, search: sp.q, type, lean: true };
+
+  const [accounts, { rows: txns, total }, sum] = await Promise.all([
     getAccounts(),
-    getTransactions({ month: sp.month, accountId: sp.account, search: sp.q, lean: true }),
+    getTransactionsPage(filter, page, PAGE_SIZE),
+    getTransactionsSum(filter),
   ]);
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
-  const sum = totals(txns);
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div>
       <div className="mb-4 rise">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--primary)]">Ledger</p>
-        <h1 className="mt-1 text-3xl font-extrabold tracking-tight">Activity</h1>
-        <p className="mt-0.5 text-sm text-[var(--muted)]">Search, filter, and sort every entry</p>
+        <h1 className="mt-1 text-3xl font-extrabold tracking-tight">Expenses</h1>
+        <p className="mt-0.5 text-sm text-[var(--muted)]">All entries, newest first — search, filter, and sort</p>
       </div>
 
       <TxFilters accounts={accounts} />
@@ -42,19 +56,22 @@ export default async function TransactionsPage({
       {txns.length === 0 ? (
         <Empty>No transactions match these filters.</Empty>
       ) : (
-        <ActivityTable
-          rows={txns.map((t) => ({
-            id: t.id,
-            date: t.date,
-            description: t.description || "",
-            category: t.category,
-            note: t.note,
-            tags: t.tags ?? [],
-            account: accountName.get(t.account_id) ?? "—",
-            type: t.type,
-            amount: Number(t.amount),
-          }))}
-        />
+        <>
+          <ActivityTable
+            rows={txns.map((t) => ({
+              id: t.id,
+              date: t.date,
+              description: t.description || "",
+              category: t.category,
+              note: t.note,
+              tags: t.tags ?? [],
+              account: accountName.get(t.account_id) ?? "—",
+              type: t.type,
+              amount: Number(t.amount),
+            }))}
+          />
+          <Pager page={page} pageCount={pageCount} total={total} />
+        </>
       )}
     </div>
   );

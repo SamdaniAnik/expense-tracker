@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { totals, type MonthTotals } from "@/lib/balances";
 import type { Account, Transaction } from "./types";
 
 export async function getUser() {
@@ -29,6 +30,7 @@ export interface TxFilter {
   month?: string; // YYYY-MM
   accountId?: string;
   category?: string;
+  type?: "income" | "expense";
   search?: string;
   limit?: number;
   lean?: boolean;
@@ -55,13 +57,18 @@ function applyFilters(
   }
   if (filter.accountId) q = q.eq("account_id", filter.accountId);
   if (filter.category) q = q.eq("category", filter.category);
+  if (filter.type) q = q.eq("type", filter.type);
   if (filter.search) {
     const s = filter.search.replace(/[%_,]/g, " ").trim();
     if (s) {
       q = q.or(`description.ilike.%${s}%,note.ilike.%${s}%,category.ilike.%${s}%`);
     }
   }
-  q = q.order("date", { ascending: false }).order("created_at", { ascending: false });
+  // The id tiebreaker keeps paged results from repeating or skipping rows.
+  q = q
+    .order("date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
   if (filter.limit) q = q.limit(filter.limit);
   return q;
 }
@@ -104,6 +111,85 @@ export async function getTransactions(
   }
 
   return (data ?? []) as unknown as Transaction[];
+}
+
+export interface TransactionsPage {
+  rows: Transaction[];
+  total: number;
+}
+
+/** Server-side paginated query — only fetches one page, but filters (incl. search) run against the whole table first. */
+export async function getTransactionsPage(
+  filter: TxFilter = {},
+  page = 1,
+  pageSize = 25,
+): Promise<TransactionsPage> {
+  const supabase = await createClient();
+  const from = (Math.max(1, page) - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  const extended = filter.lean
+    ? "id,account_id,date,type,amount,description,category,note,tags,is_transfer,receipt_path,created_at"
+    : "id,user_id,account_id,date,type,amount,description,category,note,tags,receipt_path,transfer_group_id,is_transfer,created_at,updated_at";
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sb: any = supabase;
+  const q = applyFilters(sb.from("transactions").select(extended, { count: "exact" }), filter).range(
+    from,
+    to,
+  );
+  const first = await q;
+  let { data, count } = first;
+
+  // PostgREST rejects a range past the last row.
+  if (first.error?.code === "PGRST103") return { rows: [], total: 0 };
+
+  if (first.error) {
+    // Schema not migrated yet — fall back to base columns.
+    const q2 = applyFilters(
+      sb.from("transactions").select(filter.lean ? BASE_LEAN : BASE_FULL, { count: "exact" }),
+      filter,
+    ).range(from, to);
+    const res = await q2;
+    if (res.error && filter.search) {
+      // Last resort: description-only search
+      const q3 = applyFilters(
+        sb.from("transactions").select(filter.lean ? BASE_LEAN : BASE_FULL, { count: "exact" }),
+        { ...filter, search: undefined },
+      )
+        .ilike("description", `%${filter.search}%`)
+        .range(from, to);
+      const res3 = await q3;
+      if (res3.error) throw res3.error;
+      return { rows: (res3.data ?? []) as unknown as Transaction[], total: res3.count ?? 0 };
+    }
+    if (res.error) throw res.error;
+    data = res.data;
+    count = res.count;
+  }
+
+  return { rows: (data ?? []) as unknown as Transaction[], total: count ?? 0 };
+}
+
+/** Income/expense/net totals for every row matching the filter (not just the current page). */
+export async function getTransactionsSum(filter: TxFilter = {}): Promise<MonthTotals> {
+  const supabase = await createClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sb: any = supabase;
+  const pageSize = 1000;
+  const out: Pick<Transaction, "type" | "amount">[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await applyFilters(
+      sb.from("transactions").select("type,amount"),
+      filter,
+    ).range(from, from + pageSize - 1);
+    if (error?.code === "PGRST103") break;
+    if (error) throw error;
+    const chunk = (data ?? []) as Pick<Transaction, "type" | "amount">[];
+    out.push(...chunk);
+    if (chunk.length < pageSize) break;
+  }
+  return totals(out);
 }
 
 /** All lean transactions — request-deduped only. */

@@ -109,13 +109,13 @@ export default function ActivityTable({ rows }: { rows: ActivityRow[] }) {
       rows={rows}
       columns={columns}
       getRowId={(r) => r.id}
-      searchPlaceholder="Search description, category, account…"
       empty="No transactions match your search."
       pageSize={25}
       minWidth="36rem"
+      showSearch={false}
       toolbarExtra={
         <span className="text-xs font-semibold text-[var(--muted)]">
-          {rows.length} rows
+          {rows.length} rows on this page
         </span>
       }
     />

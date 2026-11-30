@@ -38,6 +38,7 @@ export default function DataTable<T>({
   rowClassName,
   minWidth = "40rem",
   toolbarExtra,
+  showSearch = true,
 }: {
   rows: T[];
   columns: DataTableColumn<T>[];
@@ -51,6 +52,8 @@ export default function DataTable<T>({
   rowClassName?: (row: T, index: number) => string | undefined;
   minWidth?: string;
   toolbarExtra?: ReactNode;
+  /** Set false when rows are already a server-paginated slice — a client-side search here would only cover the loaded page, not the whole dataset. */
+  showSearch?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
@@ -107,35 +110,37 @@ export default function DataTable<T>({
   return (
     <div className="dt">
       <div className="dt-toolbar">
-        <div className="dt-search">
-          <span className="dt-search-icon" aria-hidden>
-            ⌕
-          </span>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(0);
-            }}
-            placeholder={searchPlaceholder}
-            className="dt-search-input"
-            aria-label="Search table"
-          />
-          {query ? (
-            <button
-              type="button"
-              className="dt-clear"
-              onClick={() => {
-                setQuery("");
+        {showSearch ? (
+          <div className="dt-search">
+            <span className="dt-search-icon" aria-hidden>
+              ⌕
+            </span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
                 setPage(0);
               }}
-              aria-label="Clear search"
-            >
-              ×
-            </button>
-          ) : null}
-        </div>
+              placeholder={searchPlaceholder}
+              className="dt-search-input"
+              aria-label="Search table"
+            />
+            {query ? (
+              <button
+                type="button"
+                className="dt-clear"
+                onClick={() => {
+                  setQuery("");
+                  setPage(0);
+                }}
+                aria-label="Clear search"
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="dt-toolbar-right">
           {toolbarExtra}
           <label className="dt-pagesize">
