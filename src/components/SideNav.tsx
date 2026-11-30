@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { HomeIcon, ListIcon, ChartIcon, WalletIcon, PlusIcon, GiftIcon } from "./icons";
+import { HomeIcon, CalendarIcon, ListIcon, ChartIcon, WalletIcon, PlusIcon, GiftIcon } from "./icons";
 import SignOutButton from "./SignOutButton";
 
 const items = [
@@ -10,8 +10,14 @@ const items = [
   {
     href: "/months",
     label: "Months",
+    Icon: CalendarIcon,
+    match: (p: string) => p.startsWith("/months"),
+  },
+  {
+    href: "/transactions",
+    label: "Expenses",
     Icon: ListIcon,
-    match: (p: string) => p.startsWith("/months") || p.startsWith("/transactions"),
+    match: (p: string) => p.startsWith("/transactions"),
   },
   {
     href: "/tours",

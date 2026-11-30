@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { HomeIcon, ListIcon, GiftIcon, WalletIcon, PlusIcon } from "./icons";
+import { HomeIcon, CalendarIcon, ListIcon, GiftIcon, WalletIcon, PlusIcon } from "./icons";
 
 const items = [
   { href: "/", label: "Home", Icon: HomeIcon, match: (p: string) => p === "/" },
-  { href: "/months", label: "Months", Icon: ListIcon, match: (p: string) => p.startsWith("/months") || p.startsWith("/transactions") },
+  { href: "/months", label: "Months", Icon: CalendarIcon, match: (p: string) => p.startsWith("/months") },
+  { href: "/transactions", label: "Expenses", Icon: ListIcon, match: (p: string) => p.startsWith("/transactions") },
   { href: "/tours", label: "Tours", Icon: GiftIcon, match: (p: string) => p.startsWith("/tours") },
   { href: "/accounts", label: "Accounts", Icon: WalletIcon, match: (p: string) => p.startsWith("/accounts") || p.startsWith("/settings") },
 ];
