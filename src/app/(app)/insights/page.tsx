@@ -1,11 +1,25 @@
 import Link from "next/link";
-import { getAccounts, getTransactionsInRange } from "@/lib/data";
+import {
+  getAccounts,
+  getMonthOpeningBalances,
+  getTransactionsInRange,
+} from "@/lib/data";
+import {
+  nextMonthStart,
+  resolveAnchorMonth,
+  resolveMonthChain,
+  toOverrideMap,
+} from "@/lib/balances";
 import { toCents, fromCents, formatBDT } from "@/lib/money";
 import { Empty, SectionTitle, StatTile } from "@/components/ui";
 import { BalanceLine, IncomeExpenseBars, CategoryBars } from "@/components/charts/Charts";
 import { AccountFlowTable, NamedValueTable } from "@/components/SimpleDataTable";
 import type { Transaction } from "@/lib/types";
-import { getExcelBalanceSeries, getExcelYears } from "@/lib/month-summaries";
+import {
+  getAllExcelMonthSummaries,
+  getExcelBalanceSeries,
+  getExcelYears,
+} from "@/lib/month-summaries";
 
 function monthKey(date: string) {
   return date.slice(0, 7);
@@ -39,11 +53,28 @@ export default async function InsightsPage({
     sp.y && /^\d{4}$/.test(sp.y) ? sp.y : String(years[0] ?? new Date().getFullYear());
   const prevYear = String(Number(year) - 1);
 
-  const [accounts, yearTxns, prevTxns] = await Promise.all([
+  const nowYm = new Date().toISOString().slice(0, 7);
+  const [accounts, yearTxns, prevTxns, overrideRows] = await Promise.all([
     getAccounts(),
     getTransactionsInRange(`${year}-01-01`, `${Number(year) + 1}-01-01`),
     getTransactionsInRange(`${prevYear}-01-01`, `${year}-01-01`),
+    getMonthOpeningBalances(),
   ]);
+
+  const activeAccounts = accounts.filter((a) => !a.archived);
+  const sheets = getAllExcelMonthSummaries();
+  const overrides = toOverrideMap(overrideRows);
+  const anchorYm = resolveAnchorMonth(nowYm, activeAccounts, overrides, sheets);
+  const chainTxns =
+    anchorYm.slice(0, 4) === year && nowYm.slice(0, 4) === year
+      ? yearTxns
+      : anchorYm.slice(0, 4) === prevYear && nowYm.slice(0, 4) === year
+        ? [...prevTxns, ...yearTxns]
+        : await getTransactionsInRange(`${anchorYm}-01`, nextMonthStart(nowYm));
+  const resolvedChain =
+    activeAccounts.length > 0
+      ? resolveMonthChain(nowYm, activeAccounts, chainTxns, overrides, sheets)
+      : [];
 
   if (yearTxns.length === 0 && prevTxns.length === 0) {
     return (
@@ -100,10 +131,19 @@ export default async function InsightsPage({
     };
   });
 
-  const balance = getExcelBalanceSeries(24).map((r) => ({
-    month: shortMonth(r.ym),
-    balance: r.closing,
-  }));
+  const seriesMap = new Map<string, number>(
+    getExcelBalanceSeries(24).map((r) => [r.ym, r.closing]),
+  );
+  for (const r of resolvedChain) {
+    seriesMap.set(r.ym, r.closing);
+  }
+  const balance = [...seriesMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-24)
+    .map(([ym, closing]) => ({
+      month: shortMonth(ym),
+      balance: closing,
+    }));
 
   const cats = [...catP.entries()]
     .map(([name, p]) => ({ name, value: fromCents(p) }))
@@ -211,7 +251,7 @@ export default async function InsightsPage({
         </div>
       </div>
 
-      <SectionTitle>Balance over time (Excel)</SectionTitle>
+      <SectionTitle>Balance over time</SectionTitle>
       <div className="card p-2">
         {balance.length === 0 ? (
           <Empty>No balance history.</Empty>

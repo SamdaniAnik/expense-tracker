@@ -43,14 +43,16 @@ export async function GET(request: Request) {
 
   try {
     if (scope === "bundle") {
-      const [accounts, transactions, gifts, budgets, debts, recurring] = await Promise.all([
-        fetchAll(supabase, "accounts", "*"),
-        fetchAll(supabase, "transactions", "*"),
-        fetchAll(supabase, "gift_entries", "*").catch(() => []),
-        fetchAll(supabase, "budgets", "*").catch(() => []),
-        fetchAll(supabase, "debts", "*").catch(() => []),
-        fetchAll(supabase, "recurring_rules", "*").catch(() => []),
-      ]);
+      const [accounts, transactions, gifts, budgets, debts, recurring, monthOpeningBalances] =
+        await Promise.all([
+          fetchAll(supabase, "accounts", "*"),
+          fetchAll(supabase, "transactions", "*"),
+          fetchAll(supabase, "gift_entries", "*").catch(() => []),
+          fetchAll(supabase, "budgets", "*").catch(() => []),
+          fetchAll(supabase, "debts", "*").catch(() => []),
+          fetchAll(supabase, "recurring_rules", "*").catch(() => []),
+          fetchAll(supabase, "month_opening_balances", "*").catch(() => []),
+        ]);
       const payload = {
         exported_at: new Date().toISOString(),
         accounts,
@@ -59,6 +61,7 @@ export async function GET(request: Request) {
         budgets,
         debts,
         recurring_rules: recurring,
+        month_opening_balances: monthOpeningBalances,
       };
       return new NextResponse(JSON.stringify(payload, null, 2), {
         headers: {

@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import DataTable, { type DataTableColumn } from "@/components/DataTable";
+import {
+  BeginningBalanceModal,
+  type BeginningAccountItem,
+} from "@/components/BeginningBalanceEditor";
 import { formatBDT } from "@/lib/money";
 
 export type LedgerTxnRow = {
@@ -17,6 +21,7 @@ export type LedgerTxnRow = {
 
 export type BeginRow = {
   id: string;
+  accountId: string;
   dateLabel: string;
   account: string;
   balance: number;
@@ -39,12 +44,14 @@ function MobileLedgerList({
   incomeTotal,
   expenseTotal,
   closingOverall,
+  onEditBegin,
 }: {
   rows: LedgerTxnRow[];
   beginRows: BeginRow[];
   incomeTotal: number;
   expenseTotal: number;
   closingOverall: number;
+  onEditBegin?: (accountId: string) => void;
 }) {
   return (
     <div>
@@ -58,7 +65,18 @@ function MobileLedgerList({
                   {b.dateLabel} · {b.account}
                 </p>
               </div>
-              <p className="shrink-0 text-sm font-bold tabular-nums">{formatBDT(b.balance)}</p>
+              <div className="flex shrink-0 items-center gap-2.5">
+                <p className="text-sm font-bold tabular-nums">{formatBDT(b.balance)}</p>
+                {onEditBegin ? (
+                  <button
+                    type="button"
+                    onClick={() => onEditBegin(b.accountId)}
+                    className="rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 text-xs font-semibold text-[var(--primary)]"
+                  >
+                    Edit
+                  </button>
+                ) : null}
+              </div>
             </div>
           ))}
         </div>
@@ -140,6 +158,10 @@ export default function MonthLedgerTable({
   expenseTotal,
   startingOverall,
   closingOverall,
+  month,
+  monthLabel,
+  beginItems,
+  isOverridden,
 }: {
   rows: LedgerTxnRow[];
   beginRows: BeginRow[];
@@ -147,9 +169,20 @@ export default function MonthLedgerTable({
   expenseTotal: number;
   startingOverall: number;
   closingOverall: number;
+  month: string;
+  monthLabel: string;
+  beginItems: BeginningAccountItem[];
+  isOverridden: boolean;
 }) {
   // Default to mobile list; only switch to Excel table on wide screens.
   const [desktop, setDesktop] = useState(false);
+  const [editAccountId, setEditAccountId] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+
+  function openEdit(accountId?: string) {
+    setEditAccountId(accountId ?? null);
+    setEditOpen(true);
+  }
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)");
@@ -252,7 +285,20 @@ export default function MonthLedgerTable({
         {beginRows.map((b) => (
           <tr key={b.id} className="dt-pin">
             <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{b.dateLabel}</td>
-            <td className="px-3 py-2.5 font-medium text-[var(--text)]">Beginning Balance</td>
+            <td className="px-3 py-2.5 font-medium text-[var(--text)]">
+              <div className="flex items-center gap-2">
+                <span>Beginning Balance</span>
+                {beginItems.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => openEdit(b.accountId)}
+                    className="text-xs font-semibold text-[var(--primary)] hover:underline"
+                  >
+                    Edit
+                  </button>
+                ) : null}
+              </div>
+            </td>
             <td className="whitespace-nowrap px-3 py-2.5">{b.account}</td>
             <td />
             <td />
@@ -302,32 +348,66 @@ export default function MonthLedgerTable({
 
   if (!desktop) {
     return (
-      <MobileLedgerList
-        rows={rows}
-        beginRows={beginRows}
-        incomeTotal={incomeTotal}
-        expenseTotal={expenseTotal}
-        closingOverall={closingOverall}
-      />
+      <>
+        <MobileLedgerList
+          rows={rows}
+          beginRows={beginRows}
+          incomeTotal={incomeTotal}
+          expenseTotal={expenseTotal}
+          closingOverall={closingOverall}
+          onEditBegin={beginItems.length > 0 ? (id) => openEdit(id) : undefined}
+        />
+        <BeginningBalanceModal
+          open={editOpen}
+          onClose={() => setEditOpen(false)}
+          month={month}
+          monthLabel={monthLabel}
+          items={beginItems}
+          isOverridden={isOverridden}
+          focusAccountId={editAccountId}
+        />
+      </>
     );
   }
 
   return (
-    <DataTable
-      rows={rows}
-      columns={columns}
-      getRowId={(r) => r.id}
-      searchPlaceholder="Search date, description, account…"
-      empty="No ledger rows match your search."
-      pageSize={50}
-      pinnedRows={pinned}
-      footer={footer}
-      minWidth="44rem"
-      toolbarExtra={
-        <span className="text-xs font-semibold text-[var(--muted)]">
-          {rows.length} entries
-        </span>
-      }
-    />
+    <>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getRowId={(r) => r.id}
+        searchPlaceholder="Search date, description, account…"
+        empty="No ledger rows match your search."
+        pageSize={50}
+        pinnedRows={pinned}
+        footer={footer}
+        minWidth="44rem"
+        toolbarExtra={
+          <div className="flex items-center gap-3">
+            {beginItems.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => openEdit()}
+                className="text-xs font-semibold text-[var(--primary)] hover:underline"
+              >
+                Edit beginning balance
+              </button>
+            ) : null}
+            <span className="text-xs font-semibold text-[var(--muted)]">
+              {rows.length} entries
+            </span>
+          </div>
+        }
+      />
+      <BeginningBalanceModal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        month={month}
+        monthLabel={monthLabel}
+        items={beginItems}
+        isOverridden={isOverridden}
+        focusAccountId={editAccountId}
+      />
+    </>
   );
 }

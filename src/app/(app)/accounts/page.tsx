@@ -1,5 +1,14 @@
-import { getAccounts, getAllTransactions } from "@/lib/data";
-import { accountBalance } from "@/lib/balances";
+import {
+  getAccounts,
+  getAllTransactions,
+  getMonthOpeningBalances,
+} from "@/lib/data";
+import {
+  accountBalance,
+  resolveMonthSummary,
+  toOverrideMap,
+} from "@/lib/balances";
+import { getAllExcelMonthSummaries } from "@/lib/month-summaries";
 import { formatBDT } from "@/lib/money";
 import { ACCOUNT_TYPE_LABEL, type Account } from "@/lib/types";
 import { createAccount, updateAccount, setArchived } from "./actions";
@@ -9,10 +18,28 @@ import { SectionTitle } from "@/components/ui";
 const TYPES = ["bank", "mobile", "cash"] as const;
 
 export default async function AccountsPage() {
-  const [accounts, txns] = await Promise.all([getAccounts(), getAllTransactions()]);
+  const [accounts, txns, overrideRows] = await Promise.all([
+    getAccounts(),
+    getAllTransactions(),
+    getMonthOpeningBalances(),
+  ]);
   const active = accounts.filter((a) => !a.archived);
   const archived = accounts.filter((a) => a.archived);
   const today = new Date().toISOString().slice(0, 10);
+
+  let latestYm = today.slice(0, 7);
+  for (const t of txns) {
+    const m = t.date.slice(0, 7);
+    if (m > latestYm) latestYm = m;
+  }
+  const overrides = toOverrideMap(overrideRows);
+  const summary = resolveMonthSummary(
+    latestYm,
+    active,
+    txns,
+    overrides,
+    getAllExcelMonthSummaries(),
+  );
 
   return (
     <div>
@@ -23,7 +50,11 @@ export default async function AccountsPage() {
 
       <div className="space-y-2.5">
         {active.map((a) => (
-          <AccountItem key={a.id} account={a} balance={accountBalance(a, txns)} />
+          <AccountItem
+            key={a.id}
+            account={a}
+            balance={summary.accountClosings[a.id] ?? accountBalance(a, txns)}
+          />
         ))}
       </div>
 

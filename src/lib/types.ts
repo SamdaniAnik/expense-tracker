@@ -93,6 +93,12 @@ export interface Household {
   created_at: string;
 }
 
+export interface MonthOpeningBalance {
+  month: string; // YYYY-MM
+  account_id: string;
+  balance: number;
+}
+
 export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
   bank: "Bank",
   mobile: "Mobile wallet",

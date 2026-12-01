@@ -1,19 +1,27 @@
 import Link from "next/link";
-import { getAccounts, getTransactions, getTransactionsBefore } from "@/lib/data";
+import {
+  getAccounts,
+  getMonthOpeningBalances,
+  getTransactionsInRange,
+} from "@/lib/data";
 import { formatBDT, toCents, fromCents } from "@/lib/money";
-import { accountBalanceAsOf, excelMonthSummary } from "@/lib/balances";
-import { getExcelMonthSummary } from "@/lib/month-summaries";
-import { accountKeyFromName } from "@/lib/account-key";
+import {
+  lastDayOfMonth,
+  nextMonthStart,
+  resolveAnchorMonth,
+  resolveMonthSummary,
+  shiftMonthYm,
+  toOverrideMap,
+} from "@/lib/balances";
+import { getAllExcelMonthSummaries } from "@/lib/month-summaries";
 import { StatTile, Empty } from "@/components/ui";
 import MonthJump from "@/components/MonthJump";
 import MonthLedgerTable from "@/components/MonthLedgerTable";
+import {
+  EditBeginningBalanceButton,
+  type BeginningAccountItem,
+} from "@/components/BeginningBalanceEditor";
 import type { Transaction } from "@/lib/types";
-
-function shiftMonth(ym: string, delta: number) {
-  const [y, m] = ym.split("-").map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 function defaultAddDate(month: string) {
   const now = new Date();
@@ -29,47 +37,62 @@ export default async function MonthsPage({
 }) {
   const sp = await searchParams;
   const now = new Date();
-  const month =
-    sp.m ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const fallback = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const month = sp.m && /^\d{4}-\d{2}$/.test(sp.m) ? sp.m : fallback;
   const monthStart = `${month}-01`;
+  const monthEnd = lastDayOfMonth(month);
 
-  const sheet = getExcelMonthSummary(month);
-  const [accounts, monthTxnsRaw, priorTxns] = await Promise.all([
+  const [accounts, overrideRows] = await Promise.all([
     getAccounts(),
-    getTransactions({ month, lean: true }),
-    sheet ? Promise.resolve([]) : getTransactionsBefore(monthStart),
+    getMonthOpeningBalances(),
   ]);
-
   const active = accounts.filter((a) => !a.archived);
+  const overrides = toOverrideMap(overrideRows);
+  const sheets = getAllExcelMonthSummaries();
+  const anchorYm = resolveAnchorMonth(month, active, overrides, sheets);
+
+  const rangeTxns = await getTransactionsInRange(
+    `${anchorYm}-01`,
+    nextMonthStart(month),
+  );
+  const monthTxnsRaw = rangeTxns.filter((t) => t.date.startsWith(month));
 
   const txns = [...(monthTxnsRaw as Transaction[])].sort(
     (a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(a.created_at),
   );
 
-  const summary = excelMonthSummary(
-    active,
-    sheet ? monthTxnsRaw : [...priorTxns, ...monthTxnsRaw],
-    month,
-    sheet,
-  );
+  const summary = resolveMonthSummary(month, active, rangeTxns, overrides, sheets);
   const startingOverall = summary.opening;
   const closingOverall = summary.closing;
   const incomeP = toCents(summary.income);
   const expenseP = toCents(summary.expense);
 
-  const beginRows = active
-    .filter((a) => a.opening_date <= monthStart || sheet?.accounts?.[accountKeyFromName(a.name)])
-    .map((a) => {
-      const key = accountKeyFromName(a.name);
-      const fromSheet = key ? sheet?.accounts?.[key] : undefined;
-      return {
-        account: a,
-        balance:
-          typeof fromSheet === "number"
-            ? fromSheet
-            : accountBalanceAsOf(a, priorTxns, monthStart),
-      };
-    });
+  const openAccounts = active.filter(
+    (a) =>
+      a.opening_date <= monthEnd ||
+      typeof overrides[month]?.[a.id] === "number" ||
+      (summary.accountOpenings[a.id] ?? 0) !== 0,
+  );
+
+  const beginItems: BeginningAccountItem[] = openAccounts.map((a) => ({
+    accountId: a.id,
+    accountName: a.name,
+    accountType: a.type,
+    currentBalance: summary.accountOpenings[a.id] ?? 0,
+    autoBalance: summary.autoAccountOpenings[a.id] ?? 0,
+  }));
+
+  const beginRows = openAccounts.map((a) => {
+    const beginDate =
+      a.opening_date > monthStart && a.opening_date <= monthEnd
+        ? a.opening_date
+        : monthStart;
+    return {
+      account: a,
+      beginDate,
+      balance: summary.accountOpenings[a.id] ?? 0,
+    };
+  });
 
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
   const label = new Date(month + "-01T00:00:00").toLocaleDateString("en-GB", {
@@ -77,11 +100,18 @@ export default async function MonthsPage({
     year: "numeric",
   });
   const addHref = `/add?m=${month}&date=${defaultAddDate(month)}`;
+  const openingCaption = summary.isOverridden
+    ? "Custom beginning balance (edited)"
+    : summary.source === "rollover"
+      ? "Carried forward from last month's closing balance"
+      : summary.source === "excel"
+        ? "Same as Excel Overall Balance column"
+        : "From account opening balances";
 
   return (
     <div>
       <div className="mb-4 flex items-center justify-between gap-2 rise">
-        <Link href={`/months?m=${shiftMonth(month, -1)}`} className="btn btn-ghost px-3.5 text-lg" aria-label="Previous month">
+        <Link href={`/months?m=${shiftMonthYm(month, -1)}`} className="btn btn-ghost px-3.5 text-lg" aria-label="Previous month">
           ‹
         </Link>
         <div className="text-center">
@@ -89,7 +119,7 @@ export default async function MonthsPage({
           <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{label}</h1>
           <p className="text-xs text-[var(--faint)]">Excel-style ledger · search &amp; sort</p>
         </div>
-        <Link href={`/months?m=${shiftMonth(month, 1)}`} className="btn btn-ghost px-3.5 text-lg" aria-label="Next month">
+        <Link href={`/months?m=${shiftMonthYm(month, 1)}`} className="btn btn-ghost px-3.5 text-lg" aria-label="Next month">
           ›
         </Link>
       </div>
@@ -103,15 +133,23 @@ export default async function MonthsPage({
 
       <div className="mb-3 grid gap-2.5 sm:grid-cols-2">
         <div className="card card-hover rise min-w-0 overflow-hidden p-3.5 sm:p-4">
-          <p className="text-xs font-semibold text-[var(--muted)]">
-            Overall balance (start of month)
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-[var(--muted)]">
+              Overall balance (start of month)
+            </p>
+            {beginItems.length > 0 ? (
+              <EditBeginningBalanceButton
+                month={month}
+                monthLabel={label}
+                items={beginItems}
+                isOverridden={summary.isOverridden}
+              />
+            ) : null}
+          </div>
           <p className="mt-1 truncate text-xl font-extrabold tabular-nums sm:text-2xl">
             {formatBDT(startingOverall)}
           </p>
-          <p className="mt-1 hidden text-xs text-[var(--faint)] sm:block">
-            Same as Excel Overall Balance column
-          </p>
+          <p className="mt-1 text-xs text-[var(--faint)]">{openingCaption}</p>
         </div>
         <div
           className="card card-hover rise rise-1 min-w-0 overflow-hidden p-3.5 sm:p-4"
@@ -168,9 +206,10 @@ export default async function MonthsPage({
             type: t.type,
             amount: Number(t.amount),
           }))}
-          beginRows={beginRows.map(({ account, balance }) => ({
+          beginRows={beginRows.map(({ account, beginDate, balance }) => ({
             id: `begin-${account.id}`,
-            dateLabel: new Date(monthStart + "T00:00:00").toLocaleDateString("en-GB", {
+            accountId: account.id,
+            dateLabel: new Date(beginDate + "T00:00:00").toLocaleDateString("en-GB", {
               day: "numeric",
               month: "short",
             }),
@@ -181,6 +220,10 @@ export default async function MonthsPage({
           expenseTotal={fromCents(expenseP)}
           startingOverall={startingOverall}
           closingOverall={closingOverall}
+          month={month}
+          monthLabel={label}
+          beginItems={beginItems}
+          isOverridden={summary.isOverridden}
         />
       )}
     </div>

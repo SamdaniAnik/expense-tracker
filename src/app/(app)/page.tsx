@@ -1,21 +1,29 @@
 import Link from "next/link";
-import { getAccounts, getTransactions, getTransactionsBefore } from "@/lib/data";
-import { excelMonthSummary } from "@/lib/balances";
-import { getExcelMonthSummary, getExcelYears } from "@/lib/month-summaries";
-import { accountKeyFromName } from "@/lib/account-key";
+import {
+  getAccounts,
+  getMonthOpeningBalances,
+  getTransactionsInRange,
+} from "@/lib/data";
+import {
+  lastDayOfMonth,
+  nextMonthStart,
+  resolveAnchorMonth,
+  resolveMonthSummary,
+  shiftMonthYm,
+  toOverrideMap,
+} from "@/lib/balances";
+import { getAllExcelMonthSummaries, getExcelYears } from "@/lib/month-summaries";
 import { formatBDT, formatBDTCompact, toCents, fromCents } from "@/lib/money";
 import { getBudgets, budgetProgress } from "@/lib/budgets";
 import { SectionTitle, AccountCard, Empty } from "@/components/ui";
 import HomeMonthPicker from "@/components/HomeMonthPicker";
 import HomeRecent from "@/components/HomeRecent";
 import MonthCompare from "@/components/MonthCompare";
+import {
+  EditBeginningBalanceButton,
+  type BeginningAccountItem,
+} from "@/components/BeginningBalanceEditor";
 import type { Account, Transaction } from "@/lib/types";
-
-function shiftYm(ym: string, delta: number) {
-  const [y, m] = ym.split("-").map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 function monthFlow(txns: Transaction[]) {
   let incomeP = 0;
@@ -33,20 +41,6 @@ function monthFlow(txns: Transaction[]) {
   };
 }
 
-function monthEndBalance(
-  account: Account,
-  monthTxns: Transaction[],
-  sheetOpening: number | undefined,
-): number {
-  let cents =
-    typeof sheetOpening === "number" ? toCents(sheetOpening) : toCents(account.opening_balance);
-  for (const t of monthTxns) {
-    if (t.account_id !== account.id) continue;
-    cents += t.type === "income" ? toCents(Number(t.amount) || 0) : -toCents(Number(t.amount) || 0);
-  }
-  return fromCents(cents);
-}
-
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -56,41 +50,43 @@ export default async function DashboardPage({
   const now = new Date();
   const fallback = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const ym = sp.m && /^\d{4}-\d{2}$/.test(sp.m) ? sp.m : fallback;
-  const prevYm = shiftYm(ym, -1);
-  const sheet = getExcelMonthSummary(ym);
+  const prevYm = shiftMonthYm(ym, -1);
+  const monthEnd = lastDayOfMonth(ym);
+  const sheets = getAllExcelMonthSummaries();
 
   let accounts: Account[] = [];
-  let monthTxns: Transaction[] = [];
-  let priorTxns: Transaction[] = [];
-  let prevTxns: Transaction[] = [];
+  let rangeTxns: Transaction[] = [];
+  let overrides = toOverrideMap([]);
   let budgets: Awaited<ReturnType<typeof getBudgets>> = [];
   let loadError: string | null = null;
 
   try {
-    const results = await Promise.all([
+    const [accts, overrideRows, b] = await Promise.all([
       getAccounts(),
-      getTransactions({ month: ym, lean: true }),
-      sheet ? Promise.resolve([] as Transaction[]) : getTransactionsBefore(`${ym}-01`),
-      getTransactions({ month: prevYm, lean: true }),
+      getMonthOpeningBalances(),
       getBudgets(),
     ]);
-    accounts = results[0];
-    monthTxns = results[1];
-    priorTxns = results[2];
-    prevTxns = results[3];
-    budgets = results[4];
+    accounts = accts;
+    overrides = toOverrideMap(overrideRows);
+    budgets = b;
+
+    const activeForAnchor = accounts.filter((a) => !a.archived);
+    const anchorYm = resolveAnchorMonth(ym, activeForAnchor, overrides, sheets);
+    const queryStartYm = anchorYm < prevYm ? anchorYm : prevYm;
+    rangeTxns = await getTransactionsInRange(
+      `${queryStartYm}-01`,
+      nextMonthStart(ym),
+    );
   } catch (e) {
     loadError = e instanceof Error ? e.message : "Failed to load data from Supabase.";
     console.error("Home load failed:", e);
   }
 
   const active = accounts.filter((a) => !a.archived);
-  const excel = excelMonthSummary(
-    active,
-    sheet ? monthTxns : [...priorTxns, ...monthTxns],
-    ym,
-    sheet,
-  );
+  const monthTxns = rangeTxns.filter((t) => t.date.startsWith(ym));
+  const prevTxns = rangeTxns.filter((t) => t.date.startsWith(prevYm));
+
+  const excel = resolveMonthSummary(ym, active, rangeTxns, overrides, sheets);
 
   const recent = [...monthTxns].sort((a, b) => {
     const d = b.date.localeCompare(a.date);
@@ -107,11 +103,35 @@ export default async function DashboardPage({
     month: "short",
     year: "numeric",
   });
-  const years = getExcelYears();
+  const selectedYear = Number(ym.slice(0, 4));
+  const yearsSet = new Set(getExcelYears());
+  if (Number.isFinite(selectedYear)) yearsSet.add(selectedYear);
+  const years = [...yearsSet].sort((a, b) => b - a);
   const addHref = `/add?m=${ym}`;
   const compareCurrent = monthFlow(monthTxns);
   const comparePrev = monthFlow(prevTxns);
   const budgetsNow = budgetProgress(budgets, monthTxns, ym).slice(0, 4);
+
+  const beginItems: BeginningAccountItem[] = active
+    .filter(
+      (a) =>
+        a.opening_date <= monthEnd ||
+        typeof overrides[ym]?.[a.id] === "number" ||
+        (excel.accountOpenings[a.id] ?? 0) !== 0,
+    )
+    .map((a) => ({
+      accountId: a.id,
+      accountName: a.name,
+      accountType: a.type,
+      currentBalance: excel.accountOpenings[a.id] ?? 0,
+      autoBalance: excel.autoAccountOpenings[a.id] ?? 0,
+    }));
+
+  const openingSubLabel = excel.isOverridden
+    ? "edited"
+    : excel.source === "rollover"
+      ? "from last month"
+      : "start of month";
 
   return (
     <div className="pb-2">
@@ -197,15 +217,28 @@ export default async function DashboardPage({
             </p>
           </div>
           <div className="card card-hover rise rise-4 flex min-w-0 flex-col justify-between overflow-hidden p-3 sm:p-4">
-            <p className="truncate text-[0.65rem] font-bold uppercase tracking-wide text-[var(--muted)] sm:text-xs">
-              Opening
-            </p>
+            <div className="flex items-center justify-between gap-1">
+              <p className="truncate text-[0.65rem] font-bold uppercase tracking-wide text-[var(--muted)] sm:text-xs">
+                Opening
+              </p>
+              {beginItems.length > 0 ? (
+                <EditBeginningBalanceButton
+                  month={ym}
+                  monthLabel={monthLabel}
+                  items={beginItems}
+                  isOverridden={excel.isOverridden}
+                  className="shrink-0 text-[0.65rem] font-semibold text-[var(--primary)] hover:underline sm:text-xs"
+                />
+              ) : null}
+            </div>
             <div className="min-w-0">
               <p className="mt-2 truncate text-sm font-extrabold tabular-nums sm:text-xl lg:text-2xl">
                 <span className="sm:hidden">{formatBDTCompact(excel.opening)}</span>
                 <span className="hidden sm:inline">{formatBDT(excel.opening)}</span>
               </p>
-              <p className="truncate text-[0.6rem] text-[var(--faint)] sm:text-[0.65rem]">start of month</p>
+              <p className="truncate text-[0.6rem] text-[var(--faint)] sm:text-[0.65rem]">
+                {openingSubLabel}
+              </p>
             </div>
           </div>
         </div>
@@ -281,17 +314,13 @@ export default async function DashboardPage({
             </Empty>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-1">
-              {active.map((a) => {
-                const key = accountKeyFromName(a.name);
-                const open = key ? sheet?.accounts?.[key] : undefined;
-                return (
-                  <AccountCard
-                    key={a.id}
-                    account={a}
-                    balance={monthEndBalance(a, monthTxns, open)}
-                  />
-                );
-              })}
+              {active.map((a) => (
+                <AccountCard
+                  key={a.id}
+                  account={a}
+                  balance={excel.accountClosings[a.id] ?? 0}
+                />
+              ))}
             </div>
           )}
         </section>

@@ -1,5 +1,7 @@
-import type { Account, Transaction } from "./types";
+import type { Account, MonthOpeningBalance, Transaction } from "./types";
 import { toCents, fromCents } from "./money";
+import { accountKeyFromName } from "./account-key";
+import type { MonthSummary } from "./month-summaries";
 
 /** Signed cents delta of a transaction: income adds, expense subtracts. */
 function signedCents(t: Pick<Transaction, "type" | "amount">): number {
@@ -187,4 +189,278 @@ export function excelMonthSummary(
     closing,
     source: "computed",
   };
+}
+
+export type AccountOpeningMap = Record<string, number>;
+export type MonthOverrideMap = Record<string, AccountOpeningMap>;
+
+export interface ResolvedMonth {
+  ym: string;
+  opening: number;
+  income: number;
+  expense: number;
+  closing: number;
+  accountOpenings: AccountOpeningMap;
+  accountClosings: AccountOpeningMap;
+  isOverridden: boolean;
+  autoAccountOpenings: AccountOpeningMap;
+  autoOpening: number;
+  source: "override" | "rollover" | "excel" | "computed";
+}
+
+/** Shift a YYYY-MM string by `delta` calendar months. */
+export function shiftMonthYm(ym: string, delta: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** First day of the month following `ym` (exclusive upper bound for queries). */
+export function nextMonthStart(ym: string): string {
+  return `${shiftMonthYm(ym, 1)}-01`;
+}
+
+/** Index DB rows into `{ [month]: { [account_id]: balance } }`. */
+export function toOverrideMap(
+  rows: Pick<MonthOpeningBalance, "month" | "account_id" | "balance">[],
+): MonthOverrideMap {
+  const map: MonthOverrideMap = {};
+  for (const r of rows) {
+    if (!r.month || !r.account_id) continue;
+    (map[r.month] ??= {})[r.account_id] = Number(r.balance) || 0;
+  }
+  return map;
+}
+
+function sheetMatchedAccountIds(
+  accounts: Pick<Account, "id" | "name" | "opening_date">[],
+  mEnd: string,
+  sheet: MonthSummary | null | undefined,
+): Set<string> {
+  const matched = new Set<string>();
+  if (!sheet?.accounts) return matched;
+  for (const a of accounts) {
+    if (a.opening_date > mEnd) continue;
+    const key = accountKeyFromName(a.name);
+    if (key && typeof sheet.accounts[key] === "number") {
+      matched.add(a.id);
+    }
+  }
+  return matched;
+}
+
+function hasFullOverride(
+  accounts: Pick<Account, "id" | "opening_date">[],
+  mEnd: string,
+  override: AccountOpeningMap | undefined,
+): boolean {
+  if (!override) return false;
+  const openAccounts = accounts.filter((a) => a.opening_date <= mEnd);
+  if (openAccounts.length === 0) return Object.keys(override).length > 0;
+  return openAccounts.every((a) => typeof override[a.id] === "number");
+}
+
+/**
+ * Earliest YYYY-MM needed to compute `targetYm` accurately.
+ * Anchors at the latest matching Excel sheet month `<= targetYm` (unless an earlier
+ * sheet month was overridden without a subsequent full override), or the earliest
+ * account opening / override month when no Excel sheet matches.
+ */
+export function resolveAnchorMonth(
+  targetYm: string,
+  accounts: Pick<Account, "id" | "name" | "opening_date">[],
+  overrides: MonthOverrideMap = {},
+  sheets: Record<string, MonthSummary> = {},
+): string {
+  const sheetMonths = Object.keys(sheets)
+    .filter((m) => m <= targetYm && sheetMatchedAccountIds(accounts, lastDayOfMonth(m), sheets[m]).size > 0)
+    .sort();
+
+  const latestSheet = sheetMonths[sheetMonths.length - 1] ?? null;
+
+  if (latestSheet) {
+    if (hasFullOverride(accounts, lastDayOfMonth(latestSheet), overrides[latestSheet])) {
+      return latestSheet;
+    }
+    const earlierOverride = Object.keys(overrides)
+      .filter((m) => m < latestSheet && Object.keys(overrides[m] ?? {}).length > 0)
+      .sort()[0];
+    if (earlierOverride) {
+      // Find the sheet month at or before earliest override, or earliest override itself
+      const priorSheet = sheetMonths.filter((m) => m <= earlierOverride).pop();
+      return priorSheet ?? earlierOverride;
+    }
+    return latestSheet;
+  }
+
+  let earliest = targetYm;
+  for (const a of accounts) {
+    const ym = a.opening_date.slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym) && ym < earliest) earliest = ym;
+  }
+  for (const m of Object.keys(overrides)) {
+    if (/^\d{4}-\d{2}$/.test(m) && Object.keys(overrides[m] ?? {}).length > 0 && m < earliest) {
+      earliest = m;
+    }
+  }
+  return earliest;
+}
+
+/**
+ * Resolve every month from the anchor month through `targetYm` (inclusive).
+ * Each month's default beginning balance rolls over from last month's closing balance
+ * (per account and overall), while honoring any user-modified beginning balances.
+ */
+export function resolveMonthChain(
+  targetYm: string,
+  accounts: Pick<Account, "id" | "name" | "opening_balance" | "opening_date">[],
+  txns: Pick<Transaction, "account_id" | "date" | "type" | "amount">[],
+  overrides: MonthOverrideMap = {},
+  sheets: Record<string, MonthSummary> = {},
+): ResolvedMonth[] {
+  const startYm = resolveAnchorMonth(targetYm, accounts, overrides, sheets);
+
+  const txnsByMonth = new Map<string, Pick<Transaction, "account_id" | "date" | "type" | "amount">[]>();
+  for (const t of txns) {
+    const ym = t.date.slice(0, 7);
+    if (ym < startYm || ym > targetYm) continue;
+    let arr = txnsByMonth.get(ym);
+    if (!arr) {
+      arr = [];
+      txnsByMonth.set(ym, arr);
+    }
+    arr.push(t);
+  }
+
+  const out: ResolvedMonth[] = [];
+  let prevAccountClosings: AccountOpeningMap = {};
+  let hasPriorMonth = false;
+  let chainedFromOverride = false;
+
+  for (let m = startYm; m <= targetYm; m = shiftMonthYm(m, 1)) {
+    const [y, mon] = m.split("-").map(Number);
+    const mStart = `${m}-01`;
+    const mEnd = lastDayOfMonth(m);
+    const mTxns = txnsByMonth.get(m) ?? [];
+    const mSheet = sheets[m] ?? null;
+    const mOverride = overrides[m];
+    const isOverridden = Boolean(mOverride && Object.keys(mOverride).length > 0);
+
+    const matchedIds = sheetMatchedAccountIds(accounts, mEnd, mSheet);
+    const sheetApplies = Boolean(mSheet && !chainedFromOverride && matchedIds.size > 0);
+
+    const autoAccountOpenings: AccountOpeningMap = {};
+    for (const a of accounts) {
+      if (sheetApplies) {
+        if (a.opening_date > mEnd) {
+          autoAccountOpenings[a.id] = 0;
+        } else if (matchedIds.has(a.id)) {
+          const key = accountKeyFromName(a.name);
+          autoAccountOpenings[a.id] = mSheet!.accounts![key]!;
+        } else if (a.opening_date >= mStart && a.opening_date <= mEnd) {
+          autoAccountOpenings[a.id] = a.opening_balance;
+        } else {
+          autoAccountOpenings[a.id] = 0;
+        }
+      } else if (hasPriorMonth) {
+        if (a.opening_date > mEnd) {
+          autoAccountOpenings[a.id] = 0;
+        } else if (a.opening_date >= mStart && a.opening_date <= mEnd) {
+          autoAccountOpenings[a.id] = fromCents(
+            toCents(prevAccountClosings[a.id] ?? 0) + toCents(a.opening_balance),
+          );
+        } else {
+          autoAccountOpenings[a.id] = prevAccountClosings[a.id] ?? 0;
+        }
+      } else {
+        autoAccountOpenings[a.id] = a.opening_date <= mEnd ? a.opening_balance : 0;
+      }
+    }
+
+    const accountOpenings: AccountOpeningMap = {};
+    let openingCents = 0;
+    let autoOpeningCents = 0;
+    for (const a of accounts) {
+      const autoVal = autoAccountOpenings[a.id] ?? 0;
+      const val = mOverride && typeof mOverride[a.id] === "number" ? mOverride[a.id] : autoVal;
+      accountOpenings[a.id] = val;
+      autoOpeningCents += toCents(autoVal);
+      openingCents += toCents(val);
+    }
+    const opening = fromCents(openingCents);
+    const autoOpening = fromCents(autoOpeningCents);
+
+    const computed = monthTotals(mTxns, y, mon);
+    const useSheetFlow =
+      mTxns.length === 0 &&
+      sheetApplies &&
+      !isOverridden &&
+      Boolean(mSheet!.income || mSheet!.expense);
+    const income = useSheetFlow ? mSheet!.income : computed.income;
+    const expense = useSheetFlow ? mSheet!.expense : computed.expense;
+    const closingCents = openingCents + toCents(income) - toCents(expense);
+    const closing = fromCents(closingCents);
+
+    const acctNetCents = new Map<string, number>();
+    for (const t of mTxns) {
+      acctNetCents.set(t.account_id, (acctNetCents.get(t.account_id) ?? 0) + signedCents(t));
+    }
+
+    const accountClosings: AccountOpeningMap = {};
+    let closingSumCents = 0;
+    for (const a of accounts) {
+      const c = toCents(accountOpenings[a.id]) + (acctNetCents.get(a.id) ?? 0);
+      accountClosings[a.id] = fromCents(c);
+      closingSumCents += c;
+    }
+
+    if (useSheetFlow && closingSumCents !== closingCents) {
+      const firstMatched = accounts.find((a) => matchedIds.has(a.id));
+      if (firstMatched) {
+        accountClosings[firstMatched.id] = fromCents(
+          toCents(accountClosings[firstMatched.id]) + (closingCents - closingSumCents),
+        );
+      }
+    }
+
+    const source: ResolvedMonth["source"] = isOverridden
+      ? "override"
+      : sheetApplies
+        ? "excel"
+        : hasPriorMonth
+          ? "rollover"
+          : "computed";
+
+    out.push({
+      ym: m,
+      opening,
+      income,
+      expense,
+      closing,
+      accountOpenings,
+      accountClosings,
+      isOverridden,
+      autoAccountOpenings,
+      autoOpening,
+      source,
+    });
+
+    prevAccountClosings = accountClosings;
+    hasPriorMonth = true;
+    chainedFromOverride = chainedFromOverride || isOverridden;
+  }
+
+  return out;
+}
+
+/** Resolve a single target month (with automatic rollover from prior months + user overrides). */
+export function resolveMonthSummary(
+  targetYm: string,
+  accounts: Pick<Account, "id" | "name" | "opening_balance" | "opening_date">[],
+  txns: Pick<Transaction, "account_id" | "date" | "type" | "amount">[],
+  overrides: MonthOverrideMap = {},
+  sheets: Record<string, MonthSummary> = {},
+): ResolvedMonth {
+  const chain = resolveMonthChain(targetYm, accounts, txns, overrides, sheets);
+  return chain[chain.length - 1];
 }

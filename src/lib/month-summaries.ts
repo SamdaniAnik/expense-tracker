@@ -19,6 +19,10 @@ type SummaryMap = Record<string, MonthSummary>;
 
 const MAP = summaries as SummaryMap;
 
+export function getAllExcelMonthSummaries(): SummaryMap {
+  return MAP;
+}
+
 export function getExcelMonthSummary(ym: string): MonthSummary | null {
   return MAP[ym] ?? null;
 }

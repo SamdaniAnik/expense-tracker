@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { totals, type MonthTotals } from "@/lib/balances";
-import type { Account, Transaction } from "./types";
+import type { Account, MonthOpeningBalance, Transaction } from "./types";
 
 export async function getUser() {
   const supabase = await createClient();
@@ -319,3 +319,23 @@ export async function getTransactionCount(): Promise<number> {
   if (error) throw error;
   return count ?? 0;
 }
+
+/** Per-month, per-account beginning balance overrides (graceful if migration not yet run). */
+export const getMonthOpeningBalances = cache(
+  async (): Promise<MonthOpeningBalance[]> => {
+    try {
+      const supabase = await createClient();
+      const { data, error } = await supabase
+        .from("month_opening_balances")
+        .select("month,account_id,balance");
+      if (error) return [];
+      return (data ?? []).map((r) => ({
+        month: String(r.month),
+        account_id: String(r.account_id),
+        balance: Number(r.balance) || 0,
+      }));
+    } catch {
+      return [];
+    }
+  },
+);
