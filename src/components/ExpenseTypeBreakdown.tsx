@@ -9,10 +9,12 @@ export default function ExpenseTypeBreakdown({
   data,
   month,
   monthLabel,
+  accountBalances,
 }: {
   data: ExpenseBreakdown;
   month: string;
   monthLabel: string;
+  accountBalances?: Record<string, number>;
 }) {
   const [desktop, setDesktop] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
@@ -120,6 +122,26 @@ export default function ExpenseTypeBreakdown({
                     ? "No expenses"
                     : `${acct.count} ${acct.count === 1 ? "entry" : "entries"}`}
                 </p>
+                {typeof accountBalances?.[acct.id] === "number" ? (
+                  <p className="mt-1.5 border-t border-[var(--border)] pt-1 truncate text-[0.65rem] font-semibold tabular-nums text-[var(--muted)]">
+                    Bal{" "}
+                    <span
+                      style={{
+                        color:
+                          accountBalances[acct.id] < 0
+                            ? "var(--expense)"
+                            : "var(--text)",
+                      }}
+                    >
+                      <span className="sm:hidden">
+                        {formatBDTCompact(accountBalances[acct.id])}
+                      </span>
+                      <span className="hidden sm:inline">
+                        {formatBDT(accountBalances[acct.id])}
+                      </span>
+                    </span>
+                  </p>
+                ) : null}
               </button>
             );
           })}

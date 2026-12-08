@@ -198,6 +198,7 @@ export default async function MonthsPage({
             data={expenseBreakdown}
             month={month}
             monthLabel={label}
+            accountBalances={summary.accountClosings}
           />
         </div>
       </details>

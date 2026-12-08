@@ -11,9 +11,11 @@ import {
   toOverrideMap,
 } from "@/lib/balances";
 import { toCents, fromCents, formatBDT } from "@/lib/money";
+import { buildExpenseBreakdown } from "@/lib/expense-breakdown";
 import { Empty, SectionTitle, StatTile } from "@/components/ui";
 import { BalanceLine, IncomeExpenseBars, CategoryBars } from "@/components/charts/Charts";
 import { AccountFlowTable, NamedValueTable } from "@/components/SimpleDataTable";
+import ExpenseTypeBreakdown from "@/components/ExpenseTypeBreakdown";
 import type { Transaction } from "@/lib/types";
 import {
   getAllExcelMonthSummaries,
@@ -53,7 +55,12 @@ export default async function InsightsPage({
     sp.y && /^\d{4}$/.test(sp.y) ? sp.y : String(years[0] ?? new Date().getFullYear());
   const prevYear = String(Number(year) - 1);
 
-  const nowYm = new Date().toISOString().slice(0, 7);
+  const now = new Date();
+  const nowYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const nowMonthLabel = new Date(nowYm + "-01T00:00:00").toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+  });
   const [accounts, yearTxns, prevTxns, overrideRows] = await Promise.all([
     getAccounts(),
     getTransactionsInRange(`${year}-01-01`, `${Number(year) + 1}-01-01`),
@@ -175,6 +182,10 @@ export default async function InsightsPage({
   const prevNet = fromCents(prevIncomeP - prevExpenseP);
   const netDelta = net - prevNet;
 
+  const nowMonthTxns = chainTxns.filter((t) => t.date.startsWith(nowYm));
+  const nowExpenseBreakdown = buildExpenseBreakdown(accounts, nowMonthTxns);
+  const nowAccountBalances = resolvedChain[resolvedChain.length - 1]?.accountClosings;
+
   return (
     <div>
       <div className="mb-5 flex flex-col gap-3 rise sm:flex-row sm:items-end sm:justify-between">
@@ -249,6 +260,24 @@ export default async function InsightsPage({
           <p className="text-xs font-medium text-[var(--muted)]">{prevYear} expense</p>
           <p className="mt-1 text-xl font-extrabold tabular-nums">{formatBDT(fromCents(prevExpenseP))}</p>
         </div>
+      </div>
+
+      <SectionTitle
+        action={
+          <Link href={`/transactions?month=${nowYm}`} className="text-xs font-semibold text-[var(--primary)]">
+            View expenses
+          </Link>
+        }
+      >
+        Current month · {nowMonthLabel}
+      </SectionTitle>
+      <div className="mb-6">
+        <ExpenseTypeBreakdown
+          data={nowExpenseBreakdown}
+          month={nowYm}
+          monthLabel={nowMonthLabel}
+          accountBalances={nowAccountBalances}
+        />
       </div>
 
       <SectionTitle>Balance over time</SectionTitle>

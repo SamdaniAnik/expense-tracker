@@ -313,6 +313,7 @@ export default async function DashboardPage({
           data={expenseBreakdown}
           month={ym}
           monthLabel={monthLabel}
+          accountBalances={excel.accountClosings}
         />
       </section>
 
