@@ -10,25 +10,37 @@ const accounts = [
 ];
 
 describe("buildExpenseBreakdown", () => {
-  it("groups expenses by category and account in SCB, Cash in hand, bKash, Nagad order", () => {
+  it("groups expenses by category and account in SCB, Cash in hand, bKash, Nagad order and calculates current amount from beginning balance", () => {
+    const openings = {
+      scb: 75000,
+      cash: 4500,
+      bkash: 1000,
+      nagad: 500,
+    };
     const txns = [
       { account_id: "scb", type: "expense" as const, amount: 15000, category: "Rent", is_transfer: false },
       { account_id: "cash", type: "expense" as const, amount: 1200.5, category: "Food", is_transfer: false },
       { account_id: "bkash", type: "expense" as const, amount: 800.25, category: "food", is_transfer: false },
       { account_id: "nagad", type: "expense" as const, amount: 250, category: "Mobile recharge", is_transfer: false },
       { account_id: "scb", type: "expense" as const, amount: 500, category: null, is_transfer: false },
-      // Excluded rows: income, transfer, adjustment
+      // Income + transfer + adjustment
       { account_id: "scb", type: "income" as const, amount: 50000, category: "Salary", is_transfer: false },
       { account_id: "scb", type: "expense" as const, amount: 3000, category: "Transfer", is_transfer: true },
+      { account_id: "bkash", type: "income" as const, amount: 3000, category: "Transfer", is_transfer: true },
       { account_id: "cash", type: "expense" as const, amount: 100, category: "Adjustment", is_transfer: false },
     ];
 
-    const res = buildExpenseBreakdown(accounts, txns);
+    const res = buildExpenseBreakdown(accounts, txns, openings);
 
+    expect(res.hasOpeningBalances).toBe(true);
+    expect(res.openingTotal).toBe(81000);
+    expect(res.incomeTotal).toBe(50000);
     expect(res.total).toBe(17750.75);
+    expect(res.transferNetTotal).toBe(-100);
+    // 81000 + 50000 - 17750.75 - 100 = 113149.25
+    expect(res.currentTotal).toBe(113149.25);
     expect(res.totalCount).toBe(5);
 
-    // Excludes archived "Old Bank" with 0 expenses, orders SCB, Cash in hand, bKash, Nagad
     expect(res.accounts.map((a) => a.shortName)).toEqual([
       "SCB",
       "Cash in hand",
@@ -36,11 +48,53 @@ describe("buildExpenseBreakdown", () => {
       "Nagad",
     ]);
 
-    expect(res.accounts.map((a) => ({ short: a.shortName, total: a.total, count: a.count }))).toEqual([
-      { short: "SCB", total: 15500, count: 2 },
-      { short: "Cash in hand", total: 1200.5, count: 1 },
-      { short: "bKash", total: 800.25, count: 1 },
-      { short: "Nagad", total: 250, count: 1 },
+    expect(
+      res.accounts.map((a) => ({
+        short: a.shortName,
+        opening: a.opening,
+        income: a.income,
+        total: a.total,
+        transferNet: a.transferNet,
+        current: a.current,
+        count: a.count,
+      })),
+    ).toEqual([
+      {
+        short: "SCB",
+        opening: 75000,
+        income: 50000,
+        total: 15500,
+        transferNet: -3000,
+        current: 106500,
+        count: 2,
+      },
+      {
+        short: "Cash in hand",
+        opening: 4500,
+        income: 0,
+        total: 1200.5,
+        transferNet: -100,
+        current: 3199.5,
+        count: 1,
+      },
+      {
+        short: "bKash",
+        opening: 1000,
+        income: 0,
+        total: 800.25,
+        transferNet: 3000,
+        current: 3199.75,
+        count: 1,
+      },
+      {
+        short: "Nagad",
+        opening: 500,
+        income: 0,
+        total: 250,
+        transferNet: 0,
+        current: 250,
+        count: 1,
+      },
     ]);
 
     expect(res.rows.map((r) => r.category)).toEqual([
@@ -68,16 +122,25 @@ describe("buildExpenseBreakdown", () => {
 
     const res = buildExpenseBreakdown(accounts, txns);
     expect(res.total).toBe(400);
+    expect(res.hasOpeningBalances).toBe(false);
     expect(res.accounts.map((a) => a.id)).toEqual(["scb", "cash", "bkash", "nagad", "old"]);
     expect(res.accounts.find((a) => a.id === "nagad")?.total).toBe(0);
     expect(res.accounts.find((a) => a.id === "old")?.total).toBe(400);
   });
 
-  it("handles empty transactions cleanly", () => {
-    const res = buildExpenseBreakdown(accounts, []);
+  it("handles empty transactions cleanly while preserving opening balances", () => {
+    const res = buildExpenseBreakdown(accounts, [], {
+      scb: 10000,
+      cash: 2000,
+      bkash: 500,
+      nagad: 0,
+    });
     expect(res.total).toBe(0);
     expect(res.totalCount).toBe(0);
+    expect(res.openingTotal).toBe(12500);
+    expect(res.currentTotal).toBe(12500);
     expect(res.rows).toEqual([]);
     expect(res.accounts.every((a) => a.total === 0 && a.pct === 0)).toBe(true);
+    expect(res.accounts.find((a) => a.id === "scb")?.current).toBe(10000);
   });
 });

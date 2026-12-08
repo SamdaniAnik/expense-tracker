@@ -7,7 +7,13 @@ export interface ExpenseBreakdownAccount {
   name: string;
   shortName: string;
   key: string;
+  opening: number;
+  income: number;
+  /** Categorized expenses (excluding transfers & adjustments) for this account. */
   total: number;
+  transferNet: number;
+  /** Current balance = opening + income - total + transferNet (or closing override). */
+  current: number;
   pct: number;
   count: number;
 }
@@ -25,7 +31,12 @@ export interface ExpenseBreakdownRow {
 export interface ExpenseBreakdown {
   accounts: ExpenseBreakdownAccount[];
   rows: ExpenseBreakdownRow[];
+  openingTotal: number;
+  incomeTotal: number;
   total: number;
+  transferNetTotal: number;
+  currentTotal: number;
+  hasOpeningBalances: boolean;
   totalCount: number;
 }
 
@@ -50,21 +61,29 @@ export function shortAccountLabel(name: string): string {
 
 /**
  * Group a month's expense transactions by category ("expense type") and account
- * (SCB, Cash in hand, bKash, Nagad, plus any other active/used accounts).
- * Excludes inter-account transfers and reconciliation Adjustments.
+ * (SCB, Cash in hand, bKash, Nagad, plus any other active/used accounts), and
+ * compute each account's current amount from the month's beginning balance.
+ * Excludes inter-account transfers and reconciliation Adjustments from expense types.
  */
 export function buildExpenseBreakdown(
   accounts: Pick<Account, "id" | "name" | "type" | "archived" | "sort_order">[],
   txns: Pick<Transaction, "account_id" | "type" | "amount" | "category" | "is_transfer">[],
+  accountOpenings?: Record<string, number>,
+  accountClosings?: Record<string, number>,
 ): ExpenseBreakdown {
+  const isExcludedFlow = (
+    t: Pick<Transaction, "category" | "is_transfer">,
+  ) =>
+    Boolean(t.is_transfer) ||
+    (t.category ?? "").trim().toLowerCase() === "adjustment";
+
   const expenseTxns = txns.filter((t) => {
     if (t.type !== "expense") return false;
-    if (t.is_transfer) return false;
-    if ((t.category ?? "").trim().toLowerCase() === "adjustment") return false;
+    if (isExcludedFlow(t)) return false;
     return toCents(Number(t.amount) || 0) > 0;
   });
 
-  const usedAccountIds = new Set(expenseTxns.map((t) => t.account_id));
+  const usedAccountIds = new Set(txns.map((t) => t.account_id));
 
   const includedAccounts = accounts
     .filter((a) => !a.archived || usedAccountIds.has(a.id))
@@ -78,8 +97,29 @@ export function buildExpenseBreakdown(
       return a.name.localeCompare(b.name);
     });
 
-  const accountTotalsCents = new Map<string, number>();
+  const accountIncomeCents = new Map<string, number>();
+  const accountExpenseCents = new Map<string, number>();
+  const accountTransferNetCents = new Map<string, number>();
   const accountCounts = new Map<string, number>();
+
+  for (const t of txns) {
+    const cents = toCents(Number(t.amount) || 0);
+    if (cents <= 0) continue;
+    const signed = t.type === "income" ? cents : -cents;
+    if (isExcludedFlow(t)) {
+      accountTransferNetCents.set(
+        t.account_id,
+        (accountTransferNetCents.get(t.account_id) ?? 0) + signed,
+      );
+      continue;
+    }
+    if (t.type === "income") {
+      accountIncomeCents.set(
+        t.account_id,
+        (accountIncomeCents.get(t.account_id) ?? 0) + cents,
+      );
+    }
+  }
 
   interface CatAcc {
     display: string;
@@ -97,9 +137,9 @@ export function buildExpenseBreakdown(
     if (cents <= 0) continue;
 
     grandTotalCents += cents;
-    accountTotalsCents.set(
+    accountExpenseCents.set(
       t.account_id,
-      (accountTotalsCents.get(t.account_id) ?? 0) + cents,
+      (accountExpenseCents.get(t.account_id) ?? 0) + cents,
     );
     accountCounts.set(t.account_id, (accountCounts.get(t.account_id) ?? 0) + 1);
 
@@ -117,7 +157,11 @@ export function buildExpenseBreakdown(
         hasUncategorized: false,
       };
       byCat.set(key, entry);
-    } else if (rawCat && entry.display === entry.display.toLowerCase() && rawCat !== rawCat.toLowerCase()) {
+    } else if (
+      rawCat &&
+      entry.display === entry.display.toLowerCase() &&
+      rawCat !== rawCat.toLowerCase()
+    ) {
       entry.display = rawCat;
     }
 
@@ -130,18 +174,41 @@ export function buildExpenseBreakdown(
     );
   }
 
+  let openingTotalCents = 0;
+  let incomeTotalCents = 0;
+  let transferNetTotalCents = 0;
+  let currentTotalCents = 0;
+
   const accountsOut: ExpenseBreakdownAccount[] = includedAccounts.map((a) => {
-    const cents = accountTotalsCents.get(a.id) ?? 0;
+    const openingCents = toCents(accountOpenings?.[a.id] ?? 0);
+    const incCents = accountIncomeCents.get(a.id) ?? 0;
+    const expCents = accountExpenseCents.get(a.id) ?? 0;
+    const xferCents = accountTransferNetCents.get(a.id) ?? 0;
+    const computedCurrentCents = openingCents + incCents - expCents + xferCents;
+    const currentCents =
+      typeof accountClosings?.[a.id] === "number"
+        ? toCents(accountClosings[a.id])
+        : computedCurrentCents;
+
+    openingTotalCents += openingCents;
+    incomeTotalCents += incCents;
+    transferNetTotalCents += xferCents;
+    currentTotalCents += currentCents;
+
     const pct =
       grandTotalCents > 0
-        ? Math.round((cents / grandTotalCents) * 1000) / 10
+        ? Math.round((expCents / grandTotalCents) * 1000) / 10
         : 0;
     return {
       id: a.id,
       name: a.name,
       shortName: shortAccountLabel(a.name),
       key: accountKeyFromName(a.name),
-      total: fromCents(cents),
+      opening: fromCents(openingCents),
+      income: fromCents(incCents),
+      total: fromCents(expCents),
+      transferNet: fromCents(xferCents),
+      current: fromCents(currentCents),
       pct,
       count: accountCounts.get(a.id) ?? 0,
     };
@@ -172,7 +239,12 @@ export function buildExpenseBreakdown(
   return {
     accounts: accountsOut,
     rows,
+    openingTotal: fromCents(openingTotalCents),
+    incomeTotal: fromCents(incomeTotalCents),
     total: fromCents(grandTotalCents),
+    transferNetTotal: fromCents(transferNetTotalCents),
+    currentTotal: fromCents(currentTotalCents),
+    hasOpeningBalances: Boolean(accountOpenings),
     totalCount: expenseTxns.length,
   };
 }

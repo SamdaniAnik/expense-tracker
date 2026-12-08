@@ -183,8 +183,13 @@ export default async function InsightsPage({
   const netDelta = net - prevNet;
 
   const nowMonthTxns = chainTxns.filter((t) => t.date.startsWith(nowYm));
-  const nowExpenseBreakdown = buildExpenseBreakdown(accounts, nowMonthTxns);
-  const nowAccountBalances = resolvedChain[resolvedChain.length - 1]?.accountClosings;
+  const nowSummary = resolvedChain[resolvedChain.length - 1];
+  const nowExpenseBreakdown = buildExpenseBreakdown(
+    accounts,
+    nowMonthTxns,
+    nowSummary?.accountOpenings,
+    nowSummary?.accountClosings,
+  );
 
   return (
     <div>
@@ -276,7 +281,6 @@ export default async function InsightsPage({
           data={nowExpenseBreakdown}
           month={nowYm}
           monthLabel={nowMonthLabel}
-          accountBalances={nowAccountBalances}
         />
       </div>
 

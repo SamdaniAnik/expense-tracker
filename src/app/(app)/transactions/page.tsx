@@ -65,7 +65,12 @@ export default async function TransactionsPage({
   );
   const breakdownTxns = rangeTxns.filter((t) => t.date.startsWith(breakdownYm));
   const summary = resolveMonthSummary(breakdownYm, activeAccounts, rangeTxns, overrides, sheets);
-  const expenseBreakdown = buildExpenseBreakdown(accounts, breakdownTxns);
+  const expenseBreakdown = buildExpenseBreakdown(
+    accounts,
+    breakdownTxns,
+    summary.accountOpenings,
+    summary.accountClosings,
+  );
 
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -103,7 +108,6 @@ export default async function TransactionsPage({
             data={expenseBreakdown}
             month={breakdownYm}
             monthLabel={breakdownLabel}
-            accountBalances={summary.accountClosings}
           />
         </div>
       </details>

@@ -64,7 +64,12 @@ export default async function MonthsPage({
   );
 
   const summary = resolveMonthSummary(month, active, rangeTxns, overrides, sheets);
-  const expenseBreakdown = buildExpenseBreakdown(accounts, monthTxnsRaw);
+  const expenseBreakdown = buildExpenseBreakdown(
+    accounts,
+    monthTxnsRaw,
+    summary.accountOpenings,
+    summary.accountClosings,
+  );
   const startingOverall = summary.opening;
   const closingOverall = summary.closing;
   const incomeP = toCents(summary.income);
@@ -198,7 +203,6 @@ export default async function MonthsPage({
             data={expenseBreakdown}
             month={month}
             monthLabel={label}
-            accountBalances={summary.accountClosings}
           />
         </div>
       </details>

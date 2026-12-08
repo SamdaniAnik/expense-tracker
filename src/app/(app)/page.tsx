@@ -113,7 +113,12 @@ export default async function DashboardPage({
   const compareCurrent = monthFlow(monthTxns);
   const comparePrev = monthFlow(prevTxns);
   const budgetsNow = budgetProgress(budgets, monthTxns, ym).slice(0, 4);
-  const expenseBreakdown = buildExpenseBreakdown(accounts, monthTxns);
+  const expenseBreakdown = buildExpenseBreakdown(
+    accounts,
+    monthTxns,
+    excel.accountOpenings,
+    excel.accountClosings,
+  );
 
   const beginItems: BeginningAccountItem[] = active
     .filter(
@@ -313,7 +318,6 @@ export default async function DashboardPage({
           data={expenseBreakdown}
           month={ym}
           monthLabel={monthLabel}
-          accountBalances={excel.accountClosings}
         />
       </section>
 

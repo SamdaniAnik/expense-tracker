@@ -5,16 +5,20 @@ import Link from "next/link";
 import { formatBDT, formatBDTCompact } from "@/lib/money";
 import type { ExpenseBreakdown } from "@/lib/expense-breakdown";
 
+function signedBDT(amount: number): string {
+  if (amount > 0) return `+${formatBDT(amount)}`;
+  if (amount < 0) return `−${formatBDT(Math.abs(amount))}`;
+  return formatBDT(0);
+}
+
 export default function ExpenseTypeBreakdown({
   data,
   month,
   monthLabel,
-  accountBalances,
 }: {
   data: ExpenseBreakdown;
   month: string;
   monthLabel: string;
-  accountBalances?: Record<string, number>;
 }) {
   const [desktop, setDesktop] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
@@ -62,17 +66,12 @@ export default function ExpenseTypeBreakdown({
     return `/transactions?${params.toString()}`;
   };
 
-  if (data.rows.length === 0) {
-    return (
-      <div className="card p-6 text-center text-sm text-[var(--muted)]">
-        No expenses recorded in {monthLabel}.{" "}
-        <Link href={`/add?m=${month}`} className="font-semibold text-[var(--primary)]">
-          Add an expense
-        </Link>
-        .
-      </div>
-    );
-  }
+  const showIncomeRow = selectedAccount
+    ? selectedAccount.income > 0
+    : data.incomeTotal > 0;
+  const showTransferRow = selectedAccount
+    ? selectedAccount.transferNet !== 0
+    : data.accounts.some((a) => a.transferNet !== 0);
 
   return (
     <div className="space-y-3">
@@ -107,41 +106,79 @@ export default function ExpenseTypeBreakdown({
                     {acct.shortName}
                   </span>
                   <span className="shrink-0 text-[0.65rem] font-semibold tabular-nums text-[var(--muted)]">
-                    {acct.pct}%
+                    {acct.pct}% exp
                   </span>
                 </div>
-                <p
-                  className="mt-1.5 truncate text-sm font-extrabold tabular-nums sm:text-base"
-                  style={{ color: acct.total > 0 ? "var(--expense)" : "var(--muted)" }}
-                >
-                  <span className="sm:hidden">{formatBDTCompact(acct.total)}</span>
-                  <span className="hidden sm:inline">{formatBDT(acct.total)}</span>
-                </p>
-                <p className="mt-0.5 truncate text-[0.65rem] text-[var(--faint)]">
-                  {acct.count === 0
-                    ? "No expenses"
-                    : `${acct.count} ${acct.count === 1 ? "entry" : "entries"}`}
-                </p>
-                {typeof accountBalances?.[acct.id] === "number" ? (
-                  <p className="mt-1.5 border-t border-[var(--border)] pt-1 truncate text-[0.65rem] font-semibold tabular-nums text-[var(--muted)]">
-                    Bal{" "}
-                    <span
-                      style={{
-                        color:
-                          accountBalances[acct.id] < 0
-                            ? "var(--expense)"
-                            : "var(--text)",
-                      }}
+
+                {data.hasOpeningBalances ? (
+                  <>
+                    <div className="mt-1.5">
+                      <span className="block text-[0.6rem] font-semibold uppercase tracking-wide text-[var(--faint)]">
+                        Current
+                      </span>
+                      <p
+                        className="truncate text-sm font-extrabold tabular-nums sm:text-base"
+                        style={{
+                          color: acct.current < 0 ? "var(--expense)" : "var(--text)",
+                        }}
+                      >
+                        <span className="sm:hidden">{formatBDTCompact(acct.current)}</span>
+                        <span className="hidden sm:inline">{formatBDT(acct.current)}</span>
+                      </p>
+                    </div>
+                    <div className="mt-1.5 space-y-0.5 border-t border-[var(--border)] pt-1.5 text-[0.65rem] tabular-nums">
+                      <div className="flex items-center justify-between gap-1 text-[var(--muted)]">
+                        <span>Begin</span>
+                        <span className="truncate font-semibold">
+                          <span className="sm:hidden">{formatBDTCompact(acct.opening)}</span>
+                          <span className="hidden sm:inline">{formatBDT(acct.opening)}</span>
+                        </span>
+                      </div>
+                      {acct.income > 0 ? (
+                        <div className="flex items-center justify-between gap-1" style={{ color: "var(--income)" }}>
+                          <span>In</span>
+                          <span className="truncate font-semibold">
+                            +<span className="sm:hidden">{formatBDTCompact(acct.income)}</span>
+                            <span className="hidden sm:inline">{formatBDT(acct.income)}</span>
+                          </span>
+                        </div>
+                      ) : null}
+                      <div className="flex items-center justify-between gap-1" style={{ color: acct.total > 0 ? "var(--expense)" : "var(--muted)" }}>
+                        <span>Spent</span>
+                        <span className="truncate font-semibold">
+                          {acct.total > 0 ? "−" : ""}
+                          <span className="sm:hidden">{formatBDTCompact(acct.total)}</span>
+                          <span className="hidden sm:inline">{formatBDT(acct.total)}</span>
+                        </span>
+                      </div>
+                      {acct.transferNet !== 0 ? (
+                        <div className="flex items-center justify-between gap-1 text-[var(--muted)]">
+                          <span>Xfer</span>
+                          <span className="truncate font-semibold">
+                            {acct.transferNet > 0 ? "+" : "−"}
+                            <span className="sm:hidden">{formatBDTCompact(Math.abs(acct.transferNet))}</span>
+                            <span className="hidden sm:inline">{formatBDT(Math.abs(acct.transferNet))}</span>
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p
+                      className="mt-1.5 truncate text-sm font-extrabold tabular-nums sm:text-base"
+                      style={{ color: acct.total > 0 ? "var(--expense)" : "var(--muted)" }}
                     >
-                      <span className="sm:hidden">
-                        {formatBDTCompact(accountBalances[acct.id])}
-                      </span>
-                      <span className="hidden sm:inline">
-                        {formatBDT(accountBalances[acct.id])}
-                      </span>
-                    </span>
-                  </p>
-                ) : null}
+                      <span className="sm:hidden">{formatBDTCompact(acct.total)}</span>
+                      <span className="hidden sm:inline">{formatBDT(acct.total)}</span>
+                    </p>
+                    <p className="mt-0.5 truncate text-[0.65rem] text-[var(--faint)]">
+                      {acct.count === 0
+                        ? "No expenses"
+                        : `${acct.count} ${acct.count === 1 ? "entry" : "entries"}`}
+                    </p>
+                  </>
+                )}
               </button>
             );
           })}
@@ -164,7 +201,15 @@ export default function ExpenseTypeBreakdown({
         </div>
       ) : null}
 
-      {visibleRows.length === 0 ? (
+      {data.rows.length === 0 ? (
+        <div className="card p-6 text-center text-sm text-[var(--muted)]">
+          No expenses recorded in {monthLabel}.{" "}
+          <Link href={`/add?m=${month}`} className="font-semibold text-[var(--primary)]">
+            Add an expense
+          </Link>
+          .
+        </div>
+      ) : visibleRows.length === 0 ? (
         <div className="card p-6 text-center text-sm text-[var(--muted)]">
           No expenses paid via {selectedAccount?.name ?? "this account"} in {monthLabel}.
         </div>
@@ -216,11 +261,55 @@ export default function ExpenseTypeBreakdown({
             </div>
           ))}
 
-          <div className="flex items-center justify-between gap-2 bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-extrabold">
-            <span>Total</span>
-            <span className="tabular-nums" style={{ color: "var(--expense)" }}>
-              {formatBDT(selectedAccount ? selectedAccount.total : data.total)}
-            </span>
+          <div className="space-y-1.5 bg-[var(--surface-2)] px-3.5 py-3 text-xs">
+            <div className="flex items-center justify-between gap-2 text-sm font-extrabold">
+              <span>Total expenses</span>
+              <span className="tabular-nums" style={{ color: "var(--expense)" }}>
+                {formatBDT(selectedAccount ? selectedAccount.total : data.total)}
+              </span>
+            </div>
+            {data.hasOpeningBalances ? (
+              <>
+                <div className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                  <span>Beginning balance</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatBDT(selectedAccount ? selectedAccount.opening : data.openingTotal)}
+                  </span>
+                </div>
+                {showIncomeRow ? (
+                  <div className="flex items-center justify-between gap-2" style={{ color: "var(--income)" }}>
+                    <span>+ Month income</span>
+                    <span className="font-semibold tabular-nums">
+                      +{formatBDT(selectedAccount ? selectedAccount.income : data.incomeTotal)}
+                    </span>
+                  </div>
+                ) : null}
+                {showTransferRow ? (
+                  <div className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                    <span>Transfers / Adj.</span>
+                    <span className="font-semibold tabular-nums">
+                      {signedBDT(
+                        selectedAccount ? selectedAccount.transferNet : data.transferNetTotal,
+                      )}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-1.5 text-sm font-extrabold">
+                  <span>Current amount</span>
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      color:
+                        (selectedAccount ? selectedAccount.current : data.currentTotal) < 0
+                          ? "var(--expense)"
+                          : "var(--text)",
+                    }}
+                  >
+                    {formatBDT(selectedAccount ? selectedAccount.current : data.currentTotal)}
+                  </span>
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -304,7 +393,7 @@ export default function ExpenseTypeBreakdown({
               <tfoot>
                 <tr className="border-t-[1.5px] border-[var(--border-strong)] bg-[var(--surface-2)] font-extrabold">
                   <td className="px-4 py-3">
-                    Total{" "}
+                    Total expenses{" "}
                     <span className="font-normal text-xs text-[var(--muted)]">
                       ({selectedAccount ? selectedAccount.count : data.totalCount} entries)
                     </span>
@@ -314,7 +403,7 @@ export default function ExpenseTypeBreakdown({
                         <td
                           key={acct.id}
                           className="whitespace-nowrap px-3 py-3 text-right tabular-nums"
-                          style={{ color: acct.total > 0 ? "var(--text)" : "var(--faint)" }}
+                          style={{ color: acct.total > 0 ? "var(--expense)" : "var(--faint)" }}
                         >
                           {formatBDT(acct.total)}
                         </td>
@@ -330,6 +419,120 @@ export default function ExpenseTypeBreakdown({
                     100%
                   </td>
                 </tr>
+
+                {data.hasOpeningBalances ? (
+                  <>
+                    <tr className="border-t border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
+                      <td className="px-4 py-2.5">Beginning balance (start of month)</td>
+                      {!selectedAccount
+                        ? data.accounts.map((acct) => (
+                            <td
+                              key={acct.id}
+                              className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums"
+                            >
+                              {formatBDT(acct.opening)}
+                            </td>
+                          ))
+                        : null}
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                        {formatBDT(selectedAccount ? selectedAccount.opening : data.openingTotal)}
+                      </td>
+                      <td />
+                    </tr>
+
+                    {showIncomeRow ? (
+                      <tr
+                        className="border-t border-[var(--border)] bg-[var(--surface)] text-xs font-semibold"
+                        style={{ color: "var(--income)" }}
+                      >
+                        <td className="px-4 py-2.5">+ Month income</td>
+                        {!selectedAccount
+                          ? data.accounts.map((acct) => (
+                              <td
+                                key={acct.id}
+                                className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums"
+                                style={{
+                                  color: acct.income > 0 ? "var(--income)" : "var(--faint)",
+                                }}
+                              >
+                                {acct.income > 0 ? `+${formatBDT(acct.income)}` : "—"}
+                              </td>
+                            ))
+                          : null}
+                        <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                          +{formatBDT(selectedAccount ? selectedAccount.income : data.incomeTotal)}
+                        </td>
+                        <td />
+                      </tr>
+                    ) : null}
+
+                    {showTransferRow ? (
+                      <tr className="border-t border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
+                        <td className="px-4 py-2.5">Transfers / Adjustments</td>
+                        {!selectedAccount
+                          ? data.accounts.map((acct) => (
+                              <td
+                                key={acct.id}
+                                className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums"
+                                style={{
+                                  color: acct.transferNet !== 0 ? "var(--text)" : "var(--faint)",
+                                }}
+                              >
+                                {acct.transferNet !== 0 ? signedBDT(acct.transferNet) : "—"}
+                              </td>
+                            ))
+                          : null}
+                        <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                          {signedBDT(
+                            selectedAccount
+                              ? selectedAccount.transferNet
+                              : data.transferNetTotal,
+                          )}
+                        </td>
+                        <td />
+                      </tr>
+                    ) : null}
+
+                    <tr
+                      className="border-t-[1.5px] border-[var(--border-strong)] font-extrabold"
+                      style={{
+                        background: "color-mix(in srgb, var(--gold) 14%, var(--surface))",
+                      }}
+                    >
+                      <td className="px-4 py-3">
+                        Current amount{" "}
+                        <span className="font-normal text-xs text-[var(--muted)]">
+                          (Begin + In − Expenses)
+                        </span>
+                      </td>
+                      {!selectedAccount
+                        ? data.accounts.map((acct) => (
+                            <td
+                              key={acct.id}
+                              className="whitespace-nowrap px-3 py-3 text-right tabular-nums"
+                              style={{
+                                color: acct.current < 0 ? "var(--expense)" : "var(--text)",
+                              }}
+                            >
+                              {formatBDT(acct.current)}
+                            </td>
+                          ))
+                        : null}
+                      <td
+                        className="whitespace-nowrap px-4 py-3 text-right tabular-nums"
+                        style={{
+                          color:
+                            (selectedAccount ? selectedAccount.current : data.currentTotal) < 0
+                              ? "var(--expense)"
+                              : "var(--text)",
+                        }}
+                      >
+                        {formatBDT(selectedAccount ? selectedAccount.current : data.currentTotal)}
+                      </td>
+                      <td />
+                    </tr>
+                  </>
+                ) : null}
               </tfoot>
             </table>
           </div>
