@@ -14,9 +14,11 @@ import {
   toOverrideMap,
 } from "@/lib/balances";
 import { getAllExcelMonthSummaries } from "@/lib/month-summaries";
+import { buildExpenseBreakdown } from "@/lib/expense-breakdown";
 import { StatTile, Empty } from "@/components/ui";
 import MonthJump from "@/components/MonthJump";
 import MonthLedgerTable from "@/components/MonthLedgerTable";
+import ExpenseTypeBreakdown from "@/components/ExpenseTypeBreakdown";
 import {
   EditBeginningBalanceButton,
   type BeginningAccountItem,
@@ -62,6 +64,7 @@ export default async function MonthsPage({
   );
 
   const summary = resolveMonthSummary(month, active, rangeTxns, overrides, sheets);
+  const expenseBreakdown = buildExpenseBreakdown(accounts, monthTxnsRaw);
   const startingOverall = summary.opening;
   const closingOverall = summary.closing;
   const incomeP = toCents(summary.income);
@@ -182,6 +185,22 @@ export default async function MonthsPage({
           tone={incomeP - expenseP < 0 ? "expense" : "income"}
         />
       </div>
+
+      <details className="card mt-4 p-3.5 sm:p-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold">
+          <span>Expenses by type &amp; account</span>
+          <span className="tabular-nums text-xs font-semibold text-[var(--expense)]">
+            {formatBDT(expenseBreakdown.total)} · {expenseBreakdown.rows.length} types
+          </span>
+        </summary>
+        <div className="mt-3">
+          <ExpenseTypeBreakdown
+            data={expenseBreakdown}
+            month={month}
+            monthLabel={label}
+          />
+        </div>
+      </details>
 
       <h2 className="mb-2 mt-5 text-sm font-bold uppercase tracking-wide text-[var(--muted)]">
         Ledger

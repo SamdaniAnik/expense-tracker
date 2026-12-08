@@ -15,10 +15,12 @@ import {
 import { getAllExcelMonthSummaries, getExcelYears } from "@/lib/month-summaries";
 import { formatBDT, formatBDTCompact, toCents, fromCents } from "@/lib/money";
 import { getBudgets, budgetProgress } from "@/lib/budgets";
+import { buildExpenseBreakdown } from "@/lib/expense-breakdown";
 import { SectionTitle, AccountCard, Empty } from "@/components/ui";
 import HomeMonthPicker from "@/components/HomeMonthPicker";
 import HomeRecent from "@/components/HomeRecent";
 import MonthCompare from "@/components/MonthCompare";
+import ExpenseTypeBreakdown from "@/components/ExpenseTypeBreakdown";
 import {
   EditBeginningBalanceButton,
   type BeginningAccountItem,
@@ -111,6 +113,7 @@ export default async function DashboardPage({
   const compareCurrent = monthFlow(monthTxns);
   const comparePrev = monthFlow(prevTxns);
   const budgetsNow = budgetProgress(budgets, monthTxns, ym).slice(0, 4);
+  const expenseBreakdown = buildExpenseBreakdown(accounts, monthTxns);
 
   const beginItems: BeginningAccountItem[] = active
     .filter(
@@ -292,6 +295,26 @@ export default async function DashboardPage({
           )}
         </div>
       </div>
+
+      <section className="mb-6 min-w-0">
+        <SectionTitle
+          action={
+            <Link
+              href={`/transactions?month=${ym}`}
+              className="text-xs font-semibold text-[var(--primary)]"
+            >
+              View expenses
+            </Link>
+          }
+        >
+          Expenses by type · {monthLabel}
+        </SectionTitle>
+        <ExpenseTypeBreakdown
+          data={expenseBreakdown}
+          month={ym}
+          monthLabel={monthLabel}
+        />
+      </section>
 
       <div className="grid w-full min-w-0 max-w-full gap-6 lg:grid-cols-12">
         <section className="min-w-0 lg:col-span-4">
