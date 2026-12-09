@@ -7,7 +7,7 @@ create table if not exists public.gift_entries (
   name text not null,
   amount numeric(14, 2),
   item text,
-  kind text not null default 'gift' check (kind in ('gift', 'meta')),
+  kind text not null default 'gift' check (kind in ('gift', 'meta', 'expense')),
   sort_order int not null default 0,
   created_at timestamptz not null default now()
 );

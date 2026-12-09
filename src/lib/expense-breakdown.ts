@@ -54,6 +54,51 @@ const KEY_SHORT_NAME: Record<string, string> = {
   NAGAD: "Nagad",
 };
 
+export interface RunningBalanceRow {
+  /** Amount of this expense type (for the whole month or one account). */
+  amount: number;
+  /** Beginning balance minus this and every earlier row's amount. */
+  balanceAfter: number;
+  /** Per-account remaining balance after this row (only for accounts in `openingByAccount`). */
+  balanceAfterByAccount: Record<string, number>;
+}
+
+/**
+ * Walk expense-type rows in order, deducting each one from the month's
+ * beginning balance: Begin − type1 = left, left − type2 = left, …
+ * `amountOf` picks the row's amount (total or one account's share);
+ * `byAccountOf` gives the per-account split so each account column can run too.
+ */
+export function withRunningBalance<T>(
+  rows: T[],
+  opening: number,
+  amountOf: (row: T) => number,
+  openingByAccount: Record<string, number> = {},
+  byAccountOf: (row: T) => Record<string, number> = () => ({}),
+): (T & RunningBalanceRow)[] {
+  let leftCents = toCents(opening);
+  const leftByAccount = new Map<string, number>(
+    Object.entries(openingByAccount).map(([id, v]) => [id, toCents(v)]),
+  );
+  return rows.map((row) => {
+    const amtCents = toCents(amountOf(row));
+    leftCents -= amtCents;
+    const split = byAccountOf(row);
+    const balanceAfterByAccount: Record<string, number> = {};
+    for (const [id, cur] of leftByAccount) {
+      const next = cur - toCents(split[id] ?? 0);
+      leftByAccount.set(id, next);
+      balanceAfterByAccount[id] = fromCents(next);
+    }
+    return {
+      ...row,
+      amount: fromCents(amtCents),
+      balanceAfter: fromCents(leftCents),
+      balanceAfterByAccount,
+    };
+  });
+}
+
 export function shortAccountLabel(name: string): string {
   const key = accountKeyFromName(name);
   return (key && KEY_SHORT_NAME[key]) || name;

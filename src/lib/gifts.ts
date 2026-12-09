@@ -2,7 +2,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 
 export type GiftList = "biyer" | "babur";
-export type GiftKind = "gift" | "meta";
+export type GiftKind = "gift" | "meta" | "expense";
 
 export interface GiftEntry {
   id: string;
@@ -47,4 +47,16 @@ export function giftCashTotal(entries: GiftEntry[]): number {
 
 export function giftItemCount(entries: GiftEntry[]): number {
   return entries.filter((e) => e.kind === "gift" && (e.item || e.amount == null)).length;
+}
+
+/** Money spent out of the gift cash (entries with kind "expense"). */
+export function giftExpenseTotal(entries: GiftEntry[]): number {
+  return entries
+    .filter((e) => e.kind === "expense" && e.amount != null)
+    .reduce((s, e) => s + Number(e.amount), 0);
+}
+
+/** Cash gifts received minus expenses paid from them. */
+export function giftCashRemaining(entries: GiftEntry[]): number {
+  return Math.round((giftCashTotal(entries) - giftExpenseTotal(entries)) * 100) / 100;
 }

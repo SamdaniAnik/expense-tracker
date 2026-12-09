@@ -19,8 +19,10 @@ export async function addGift(formData: FormData) {
   const list = parseList(String(formData.get("list") ?? ""));
   if (!list) return { error: "Invalid gift list." };
 
+  const kind = String(formData.get("kind") ?? "gift") === "expense" ? "expense" : "gift";
+
   const name = String(formData.get("name") ?? "").trim();
-  if (!name) return { error: "Enter a name." };
+  if (!name) return { error: kind === "expense" ? "Enter what the money was spent on." : "Enter a name." };
 
   const amountRaw = String(formData.get("amount") ?? "").replace(/[^0-9.-]/g, "");
   const amount = amountRaw ? Number(amountRaw) : null;
@@ -28,6 +30,9 @@ export async function addGift(formData: FormData) {
 
   if (amount != null && (!Number.isFinite(amount) || amount < 0)) {
     return { error: "Amount must be a valid number." };
+  }
+  if (kind === "expense" && (amount == null || amount <= 0)) {
+    return { error: "Enter the expense amount." };
   }
   if (amount == null && !item) {
     return { error: "Enter an amount or an item." };
@@ -49,10 +54,17 @@ export async function addGift(formData: FormData) {
     name,
     amount,
     item,
-    kind: "gift",
+    kind,
     sort_order,
   });
-  if (error) return { error: error.message };
+  if (error) {
+    if (kind === "expense" && /kind_check|check constraint/i.test(error.message)) {
+      return {
+        error: "Gift expenses need a one-time database update: run supabase/gift-expenses.sql in the Supabase SQL editor.",
+      };
+    }
+    return { error: error.message };
+  }
 
   revalidatePath(`/gifts/${list}`);
   revalidatePath("/gifts");

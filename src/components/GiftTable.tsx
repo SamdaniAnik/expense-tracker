@@ -16,11 +16,15 @@ export default function GiftTable({
   rows,
   list,
   cashTotal,
+  kind = "gift",
 }: {
   rows: GiftRow[];
   list: GiftList;
   cashTotal: number;
+  kind?: "gift" | "expense";
 }) {
+  const isExpense = kind === "expense";
+  const amountColor = isExpense ? "var(--expense)" : "var(--income)";
   const columns: DataTableColumn<GiftRow>[] = [
     {
       id: "index",
@@ -33,7 +37,7 @@ export default function GiftTable({
     },
     {
       id: "name",
-      header: "Name",
+      header: isExpense ? "Spent on" : "Name",
       searchText: (r) => r.name,
       sortValue: (r) => r.name,
       cell: (r) => <span className="font-medium">{r.name}</span>,
@@ -46,7 +50,7 @@ export default function GiftTable({
       sortValue: (r) => r.amount ?? -1,
       cell: (r) =>
         r.amount != null ? (
-          <span className="tabular-nums font-semibold" style={{ color: "var(--income)" }}>
+          <span className="tabular-nums font-semibold" style={{ color: amountColor }}>
             {formatBDT(r.amount)}
           </span>
         ) : (
@@ -55,7 +59,7 @@ export default function GiftTable({
     },
     {
       id: "item",
-      header: "Item",
+      header: isExpense ? "Note" : "Item",
       searchText: (r) => r.item ?? "",
       sortValue: (r) => r.item ?? "",
       cell: (r) => <span className="text-[var(--muted)]">{r.item || ""}</span>,
@@ -86,19 +90,19 @@ export default function GiftTable({
       rows={rows}
       columns={columns}
       getRowId={(r) => r.id}
-      searchPlaceholder="Search name, amount, or item…"
-      empty="No gifts match your search."
+      searchPlaceholder={isExpense ? "Search expense, amount, or note…" : "Search name, amount, or item…"}
+      empty={isExpense ? "No gift expenses match your search." : "No gifts match your search."}
       pageSize={25}
       minWidth="28rem"
       toolbarExtra={
         <span className="text-xs font-semibold text-[var(--muted)]">
-          {rows.length} gifts
+          {rows.length} {isExpense ? (rows.length === 1 ? "expense" : "expenses") : "gifts"}
         </span>
       }
       footer={
         <tr>
-          <td colSpan={2}>Cash total</td>
-          <td className="text-right tabular-nums" style={{ color: "var(--income)" }}>
+          <td colSpan={2}>{isExpense ? "Total spent from gift" : "Cash total"}</td>
+          <td className="text-right tabular-nums" style={{ color: amountColor }}>
             {formatBDT(cashTotal)}
           </td>
           <td colSpan={2} />

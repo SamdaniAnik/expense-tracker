@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildExpenseBreakdown } from "./expense-breakdown";
+import { buildExpenseBreakdown, withRunningBalance } from "./expense-breakdown";
 
 const accounts = [
   { id: "bkash", name: "bKash", type: "mobile" as const, archived: false, sort_order: 2 },
@@ -142,5 +142,38 @@ describe("buildExpenseBreakdown", () => {
     expect(res.rows).toEqual([]);
     expect(res.accounts.every((a) => a.total === 0 && a.pct === 0)).toBe(true);
     expect(res.accounts.find((a) => a.id === "scb")?.current).toBe(10000);
+  });
+});
+
+describe("withRunningBalance", () => {
+  it("deducts each expense type from the beginning balance in order, overall and per account", () => {
+    const rows: { category: string; total: number; byAccount: Record<string, number> }[] = [
+      { category: "Rent", total: 15000, byAccount: { scb: 15000 } },
+      { category: "Food", total: 2000.75, byAccount: { cash: 1200.5, bkash: 800.25 } },
+      { category: "Mobile", total: 250, byAccount: { nagad: 250 } },
+    ];
+    const res = withRunningBalance(
+      rows,
+      81000,
+      (r) => r.total,
+      { scb: 75000, cash: 4500, bkash: 1000, nagad: 500 },
+      (r) => r.byAccount,
+    );
+    expect(res.map((r) => r.balanceAfter)).toEqual([66000, 63999.25, 63749.25]);
+    expect(res[0].balanceAfterByAccount).toEqual({ scb: 60000, cash: 4500, bkash: 1000, nagad: 500 });
+    expect(res[1].balanceAfterByAccount).toEqual({ scb: 60000, cash: 3299.5, bkash: 199.75, nagad: 500 });
+    expect(res[2].balanceAfterByAccount).toEqual({ scb: 60000, cash: 3299.5, bkash: 199.75, nagad: 250 });
+  });
+
+  it("can run against a single account's share", () => {
+    const rows = [
+      { total: 3000, byAccount: { cash: 1000, scb: 2000 } as Record<string, number> },
+      { total: 500, byAccount: { cash: 500 } as Record<string, number> },
+    ];
+    const res = withRunningBalance(rows, 4500, (r) => r.byAccount.cash ?? 0);
+    expect(res.map((r) => [r.amount, r.balanceAfter])).toEqual([
+      [1000, 3500],
+      [500, 3000],
+    ]);
   });
 });

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatBDT, formatBDTCompact } from "@/lib/money";
-import type { ExpenseBreakdown } from "@/lib/expense-breakdown";
+import { withRunningBalance, type ExpenseBreakdown } from "@/lib/expense-breakdown";
 
 function signedBDT(amount: number): string {
   if (amount > 0) return `+${formatBDT(amount)}`;
@@ -36,16 +36,29 @@ export default function ExpenseTypeBreakdown({
     [data.accounts, selectedAccountId],
   );
 
+  const openingByAccount = useMemo(
+    () => Object.fromEntries(data.accounts.map((a) => [a.id, a.opening])),
+    [data.accounts],
+  );
+
   const visibleRows = useMemo(() => {
     if (!selectedAccount) {
-      return data.rows.map((r) => ({
+      const rows = data.rows.map((r) => ({
         ...r,
         displayAmount: r.total,
         displayPct: r.pct,
       }));
+      // Begin − each expense type, in display order (largest first).
+      return withRunningBalance(
+        rows,
+        data.openingTotal,
+        (r) => r.displayAmount,
+        openingByAccount,
+        (r) => r.byAccount,
+      );
     }
     const acctTotal = selectedAccount.total;
-    return data.rows
+    const rows = data.rows
       .filter((r) => (r.byAccount[selectedAccount.id] ?? 0) > 0)
       .map((r) => {
         const amt = r.byAccount[selectedAccount.id] ?? 0;
@@ -57,7 +70,14 @@ export default function ExpenseTypeBreakdown({
         };
       })
       .sort((a, b) => b.displayAmount - a.displayAmount || a.category.localeCompare(b.category));
-  }, [data.rows, selectedAccount]);
+    return withRunningBalance(rows, selectedAccount.opening, (r) => r.displayAmount);
+  }, [data.rows, data.openingTotal, openingByAccount, selectedAccount]);
+
+  const showRunning = data.hasOpeningBalances;
+  const beginAmount = selectedAccount ? selectedAccount.opening : data.openingTotal;
+  const expenseAmount = selectedAccount ? selectedAccount.total : data.total;
+  const leftAfterExpenses = Math.round((beginAmount - expenseAmount) * 100) / 100;
+  const balanceColor = (v: number) => (v < 0 ? "var(--expense)" : "var(--text)");
 
   const txHref = (category: string, filterable: boolean) => {
     const params = new URLSearchParams({ month });
@@ -215,6 +235,12 @@ export default function ExpenseTypeBreakdown({
         </div>
       ) : !desktop ? (
         <div className="card divide-y divide-[var(--border)] overflow-hidden">
+          {showRunning ? (
+            <div className="flex items-center justify-between gap-2 bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-bold">
+              <span>Beginning balance</span>
+              <span className="tabular-nums">{formatBDT(beginAmount)}</span>
+            </div>
+          ) : null}
           {visibleRows.map((row) => (
             <div key={row.category} className="px-3.5 py-3">
               <div className="flex items-baseline justify-between gap-2">
@@ -233,9 +259,18 @@ export default function ExpenseTypeBreakdown({
                   className="shrink-0 whitespace-nowrap text-sm font-extrabold tabular-nums"
                   style={{ color: "var(--expense)" }}
                 >
+                  {showRunning ? "−" : ""}
                   {formatBDT(row.displayAmount)}
                 </span>
               </div>
+              {showRunning ? (
+                <div className="mt-0.5 flex items-center justify-end gap-1 text-[0.7rem] tabular-nums text-[var(--muted)]">
+                  <span>Left</span>
+                  <span className="font-semibold" style={{ color: balanceColor(row.balanceAfter) }}>
+                    {formatBDT(row.balanceAfter)}
+                  </span>
+                </div>
+              ) : null}
 
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]">
                 <div
@@ -271,9 +306,12 @@ export default function ExpenseTypeBreakdown({
             {data.hasOpeningBalances ? (
               <>
                 <div className="flex items-center justify-between gap-2 text-[var(--muted)]">
-                  <span>Beginning balance</span>
-                  <span className="font-semibold tabular-nums">
-                    {formatBDT(selectedAccount ? selectedAccount.opening : data.openingTotal)}
+                  <span>Begin − expenses</span>
+                  <span
+                    className="font-semibold tabular-nums"
+                    style={{ color: leftAfterExpenses < 0 ? "var(--expense)" : undefined }}
+                  >
+                    {formatBDT(leftAfterExpenses)}
                   </span>
                 </div>
                 {showIncomeRow ? (
@@ -333,10 +371,37 @@ export default function ExpenseTypeBreakdown({
                   <th className="whitespace-nowrap px-4 py-3 text-right">
                     {selectedAccount ? selectedAccount.shortName : "Total"}
                   </th>
+                  {showRunning ? (
+                    <th className="whitespace-nowrap px-4 py-3 text-right" title="Beginning balance minus this and every expense type above">
+                      Left
+                    </th>
+                  ) : null}
                   <th className="whitespace-nowrap px-4 py-3 text-right">Share</th>
                 </tr>
               </thead>
               <tbody>
+                {showRunning ? (
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-2)] font-bold">
+                    <td className="px-4 py-2.5">
+                      Beginning balance{" "}
+                      <span className="font-normal text-xs text-[var(--muted)]">(start of month)</span>
+                    </td>
+                    {!selectedAccount
+                      ? data.accounts.map((acct) => (
+                          <td key={acct.id} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                            {formatBDT(acct.opening)}
+                          </td>
+                        ))
+                      : null}
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                      {formatBDT(beginAmount)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                      {formatBDT(beginAmount)}
+                    </td>
+                    <td />
+                  </tr>
+                ) : null}
                 {visibleRows.map((row) => (
                   <tr
                     key={row.category}
@@ -374,6 +439,18 @@ export default function ExpenseTypeBreakdown({
                               style={{ color: amt > 0 ? "var(--text)" : "var(--faint)" }}
                             >
                               {amt > 0 ? formatBDT(amt) : "—"}
+                              {showRunning && amt > 0 ? (
+                                <span
+                                  className="block text-[0.68rem] font-normal text-[var(--faint)]"
+                                  style={
+                                    (row.balanceAfterByAccount[acct.id] ?? 0) < 0
+                                      ? { color: "var(--expense)" }
+                                      : undefined
+                                  }
+                                >
+                                  left {formatBDT(row.balanceAfterByAccount[acct.id] ?? 0)}
+                                </span>
+                              ) : null}
                             </td>
                           );
                         })
@@ -382,8 +459,17 @@ export default function ExpenseTypeBreakdown({
                       className="whitespace-nowrap px-4 py-2.5 text-right font-bold tabular-nums"
                       style={{ color: "var(--expense)" }}
                     >
+                      {showRunning ? "−" : ""}
                       {formatBDT(row.displayAmount)}
                     </td>
+                    {showRunning ? (
+                      <td
+                        className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums"
+                        style={{ color: balanceColor(row.balanceAfter) }}
+                      >
+                        {formatBDT(row.balanceAfter)}
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-4 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--muted)]">
                       {row.displayPct}%
                     </td>
@@ -413,8 +499,18 @@ export default function ExpenseTypeBreakdown({
                     className="whitespace-nowrap px-4 py-3 text-right tabular-nums"
                     style={{ color: "var(--expense)" }}
                   >
-                    {formatBDT(selectedAccount ? selectedAccount.total : data.total)}
+                    {showRunning ? "−" : ""}
+                    {formatBDT(expenseAmount)}
                   </td>
+                  {showRunning ? (
+                    <td
+                      className="whitespace-nowrap px-4 py-3 text-right tabular-nums"
+                      style={{ color: balanceColor(leftAfterExpenses) }}
+                      title="Beginning balance − total expenses"
+                    >
+                      {formatBDT(leftAfterExpenses)}
+                    </td>
+                  ) : null}
                   <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-[var(--muted)]">
                     100%
                   </td>
@@ -422,24 +518,6 @@ export default function ExpenseTypeBreakdown({
 
                 {data.hasOpeningBalances ? (
                   <>
-                    <tr className="border-t border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
-                      <td className="px-4 py-2.5">Beginning balance (start of month)</td>
-                      {!selectedAccount
-                        ? data.accounts.map((acct) => (
-                            <td
-                              key={acct.id}
-                              className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums"
-                            >
-                              {formatBDT(acct.opening)}
-                            </td>
-                          ))
-                        : null}
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
-                        {formatBDT(selectedAccount ? selectedAccount.opening : data.openingTotal)}
-                      </td>
-                      <td />
-                    </tr>
-
                     {showIncomeRow ? (
                       <tr
                         className="border-t border-[var(--border)] bg-[var(--surface)] text-xs font-semibold"
@@ -462,6 +540,7 @@ export default function ExpenseTypeBreakdown({
                         <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
                           +{formatBDT(selectedAccount ? selectedAccount.income : data.incomeTotal)}
                         </td>
+                        <td />
                         <td />
                       </tr>
                     ) : null}
@@ -490,6 +569,7 @@ export default function ExpenseTypeBreakdown({
                           )}
                         </td>
                         <td />
+                        <td />
                       </tr>
                     ) : null}
 
@@ -502,7 +582,7 @@ export default function ExpenseTypeBreakdown({
                       <td className="px-4 py-3">
                         Current amount{" "}
                         <span className="font-normal text-xs text-[var(--muted)]">
-                          (Begin + In − Expenses)
+                          (Begin − Expenses + In ± Xfer)
                         </span>
                       </td>
                       {!selectedAccount
@@ -529,6 +609,7 @@ export default function ExpenseTypeBreakdown({
                       >
                         {formatBDT(selectedAccount ? selectedAccount.current : data.currentTotal)}
                       </td>
+                      <td />
                       <td />
                     </tr>
                   </>
