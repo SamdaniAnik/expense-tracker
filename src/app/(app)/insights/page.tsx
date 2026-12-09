@@ -11,11 +11,11 @@ import {
   toOverrideMap,
 } from "@/lib/balances";
 import { toCents, fromCents, formatBDT } from "@/lib/money";
-import { buildExpenseBreakdown } from "@/lib/expense-breakdown";
+import { buildExpenseBreakdown, buildExpenseTypeEntries } from "@/lib/expense-breakdown";
 import { Empty, SectionTitle, StatTile } from "@/components/ui";
 import { BalanceLine, IncomeExpenseBars, CategoryBars } from "@/components/charts/Charts";
 import { AccountFlowTable, NamedValueTable } from "@/components/SimpleDataTable";
-import ExpenseTypeBreakdown from "@/components/ExpenseTypeBreakdown";
+import ExpenseTypeBalances from "@/components/ExpenseTypeBalances";
 import type { Transaction } from "@/lib/types";
 import {
   getAllExcelMonthSummaries,
@@ -277,10 +277,14 @@ export default async function InsightsPage({
         Current month · {nowMonthLabel}
       </SectionTitle>
       <div className="mb-6">
-        <ExpenseTypeBreakdown
+        <ExpenseTypeBalances
           data={nowExpenseBreakdown}
-          month={nowYm}
+          entriesByType={buildExpenseTypeEntries(
+            nowMonthTxns,
+            new Map(accounts.map((a) => [a.id, a.name])),
+          )}
           monthLabel={nowMonthLabel}
+          className=""
         />
       </div>
 

@@ -12,12 +12,12 @@ import {
   toOverrideMap,
 } from "@/lib/balances";
 import { getAllExcelMonthSummaries } from "@/lib/month-summaries";
-import { buildExpenseBreakdown } from "@/lib/expense-breakdown";
+import { buildExpenseBreakdown, buildExpenseTypeEntries } from "@/lib/expense-breakdown";
 import { formatBDT } from "@/lib/money";
 import { Empty } from "@/components/ui";
 import TxFilters from "@/components/TxFilters";
 import ActivityTable from "@/components/ActivityTable";
-import ExpenseTypeBreakdown from "@/components/ExpenseTypeBreakdown";
+import ExpenseTypeBalances from "@/components/ExpenseTypeBalances";
 import Pager from "@/components/Pager";
 
 const PAGE_SIZE = 25;
@@ -73,6 +73,8 @@ export default async function TransactionsPage({
   );
 
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
+
+  const entriesByType = buildExpenseTypeEntries(breakdownTxns, accountName);
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
@@ -96,21 +98,11 @@ export default async function TransactionsPage({
         />
       </div>
 
-      <details className="card mb-4 p-3.5 sm:p-4" open>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold">
-          <span>Expenses by type · {breakdownLabel}</span>
-          <span className="tabular-nums text-xs font-semibold text-[var(--expense)]">
-            {formatBDT(expenseBreakdown.total)} · {expenseBreakdown.rows.length} types
-          </span>
-        </summary>
-        <div className="mt-3">
-          <ExpenseTypeBreakdown
-            data={expenseBreakdown}
-            month={breakdownYm}
-            monthLabel={breakdownLabel}
-          />
-        </div>
-      </details>
+      <ExpenseTypeBalances
+        data={expenseBreakdown}
+        entriesByType={entriesByType}
+        monthLabel={breakdownLabel}
+      />
 
       {txns.length === 0 ? (
         <Empty>No transactions match these filters.</Empty>

@@ -313,3 +313,40 @@ export function buildExpenseBreakdown(
     totalCount: expenseTxns.length,
   };
 }
+
+export interface ExpenseTypeEntry {
+  id: string;
+  date: string;
+  description: string;
+  account: string;
+  amount: number;
+}
+
+/**
+ * A month's expense entries grouped by lower-cased expense type, using the same
+ * rules as buildExpenseBreakdown (blank category → "other"; transfers and
+ * Adjustments excluded).
+ */
+export function buildExpenseTypeEntries(
+  txns: Pick<
+    Transaction,
+    "id" | "date" | "description" | "account_id" | "type" | "amount" | "category" | "is_transfer"
+  >[],
+  accountName: Map<string, string>,
+): Record<string, ExpenseTypeEntry[]> {
+  const out: Record<string, ExpenseTypeEntry[]> = {};
+  for (const t of txns) {
+    const cat = (t.category ?? "").trim();
+    if (t.type !== "expense" || t.is_transfer || cat.toLowerCase() === "adjustment") continue;
+    const cents = toCents(Number(t.amount) || 0);
+    if (cents <= 0) continue;
+    (out[(cat || "Other").toLowerCase()] ??= []).push({
+      id: t.id,
+      date: t.date,
+      description: t.description || "",
+      account: accountName.get(t.account_id) ?? "—",
+      amount: fromCents(cents),
+    });
+  }
+  return out;
+}
