@@ -7,12 +7,18 @@ export interface ExpenseBreakdownAccount {
   name: string;
   shortName: string;
   key: string;
+  /** Month's opening balance as recorded (before transfers). */
   opening: number;
+  /** Net inter-account transfers: + received from another account, − sent to another account. */
+  transferNet: number;
+  /** Beginning balance used for the month = opening + transferNet. */
+  begin: number;
   income: number;
   /** Categorized expenses (excluding transfers & adjustments) for this account. */
   total: number;
-  transferNet: number;
-  /** Current balance = opening + income - total + transferNet (or closing override). */
+  /** Net reconciliation adjustments (category "Adjustment"). */
+  adjustmentNet: number;
+  /** Current balance = begin − total + income + adjustmentNet (or closing override). */
   current: number;
   pct: number;
   count: number;
@@ -32,9 +38,12 @@ export interface ExpenseBreakdown {
   accounts: ExpenseBreakdownAccount[];
   rows: ExpenseBreakdownRow[];
   openingTotal: number;
+  /** Sum of every account's begin (opening + transfers). */
+  beginTotal: number;
   incomeTotal: number;
   total: number;
   transferNetTotal: number;
+  adjustmentNetTotal: number;
   currentTotal: number;
   hasOpeningBalances: boolean;
   totalCount: number;
@@ -145,6 +154,7 @@ export function buildExpenseBreakdown(
   const accountIncomeCents = new Map<string, number>();
   const accountExpenseCents = new Map<string, number>();
   const accountTransferNetCents = new Map<string, number>();
+  const accountAdjustmentCents = new Map<string, number>();
   const accountCounts = new Map<string, number>();
 
   for (const t of txns) {
@@ -152,10 +162,10 @@ export function buildExpenseBreakdown(
     if (cents <= 0) continue;
     const signed = t.type === "income" ? cents : -cents;
     if (isExcludedFlow(t)) {
-      accountTransferNetCents.set(
-        t.account_id,
-        (accountTransferNetCents.get(t.account_id) ?? 0) + signed,
-      );
+      // Transfers move money into/out of the account's beginning balance;
+      // reconciliation adjustments are tracked separately.
+      const bucket = t.is_transfer ? accountTransferNetCents : accountAdjustmentCents;
+      bucket.set(t.account_id, (bucket.get(t.account_id) ?? 0) + signed);
       continue;
     }
     if (t.type === "income") {
@@ -222,6 +232,8 @@ export function buildExpenseBreakdown(
   let openingTotalCents = 0;
   let incomeTotalCents = 0;
   let transferNetTotalCents = 0;
+  let adjustmentTotalCents = 0;
+  let beginTotalCents = 0;
   let currentTotalCents = 0;
 
   const accountsOut: ExpenseBreakdownAccount[] = includedAccounts.map((a) => {
@@ -229,7 +241,9 @@ export function buildExpenseBreakdown(
     const incCents = accountIncomeCents.get(a.id) ?? 0;
     const expCents = accountExpenseCents.get(a.id) ?? 0;
     const xferCents = accountTransferNetCents.get(a.id) ?? 0;
-    const computedCurrentCents = openingCents + incCents - expCents + xferCents;
+    const adjCents = accountAdjustmentCents.get(a.id) ?? 0;
+    const beginCents = openingCents + xferCents;
+    const computedCurrentCents = beginCents - expCents + incCents + adjCents;
     const currentCents =
       typeof accountClosings?.[a.id] === "number"
         ? toCents(accountClosings[a.id])
@@ -238,6 +252,8 @@ export function buildExpenseBreakdown(
     openingTotalCents += openingCents;
     incomeTotalCents += incCents;
     transferNetTotalCents += xferCents;
+    adjustmentTotalCents += adjCents;
+    beginTotalCents += beginCents;
     currentTotalCents += currentCents;
 
     const pct =
@@ -250,9 +266,11 @@ export function buildExpenseBreakdown(
       shortName: shortAccountLabel(a.name),
       key: accountKeyFromName(a.name),
       opening: fromCents(openingCents),
+      transferNet: fromCents(xferCents),
+      begin: fromCents(beginCents),
       income: fromCents(incCents),
       total: fromCents(expCents),
-      transferNet: fromCents(xferCents),
+      adjustmentNet: fromCents(adjCents),
       current: fromCents(currentCents),
       pct,
       count: accountCounts.get(a.id) ?? 0,
@@ -285,9 +303,11 @@ export function buildExpenseBreakdown(
     accounts: accountsOut,
     rows,
     openingTotal: fromCents(openingTotalCents),
+    beginTotal: fromCents(beginTotalCents),
     incomeTotal: fromCents(incomeTotalCents),
     total: fromCents(grandTotalCents),
     transferNetTotal: fromCents(transferNetTotalCents),
+    adjustmentNetTotal: fromCents(adjustmentTotalCents),
     currentTotal: fromCents(currentTotalCents),
     hasOpeningBalances: Boolean(accountOpenings),
     totalCount: expenseTxns.length,

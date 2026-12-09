@@ -36,7 +36,10 @@ describe("buildExpenseBreakdown", () => {
     expect(res.openingTotal).toBe(81000);
     expect(res.incomeTotal).toBe(50000);
     expect(res.total).toBe(17750.75);
-    expect(res.transferNetTotal).toBe(-100);
+    // SCB → bKash 3000 nets to zero overall; the cash Adjustment is separate.
+    expect(res.transferNetTotal).toBe(0);
+    expect(res.adjustmentNetTotal).toBe(-100);
+    expect(res.beginTotal).toBe(81000);
     // 81000 + 50000 - 17750.75 - 100 = 113149.25
     expect(res.currentTotal).toBe(113149.25);
     expect(res.totalCount).toBe(5);
@@ -52,9 +55,11 @@ describe("buildExpenseBreakdown", () => {
       res.accounts.map((a) => ({
         short: a.shortName,
         opening: a.opening,
+        begin: a.begin,
         income: a.income,
         total: a.total,
         transferNet: a.transferNet,
+        adjustmentNet: a.adjustmentNet,
         current: a.current,
         count: a.count,
       })),
@@ -62,36 +67,44 @@ describe("buildExpenseBreakdown", () => {
       {
         short: "SCB",
         opening: 75000,
+        begin: 72000,
         income: 50000,
         total: 15500,
         transferNet: -3000,
+        adjustmentNet: 0,
         current: 106500,
         count: 2,
       },
       {
         short: "Cash in hand",
         opening: 4500,
+        begin: 4500,
         income: 0,
         total: 1200.5,
-        transferNet: -100,
+        transferNet: 0,
+        adjustmentNet: -100,
         current: 3199.5,
         count: 1,
       },
       {
         short: "bKash",
         opening: 1000,
+        begin: 4000,
         income: 0,
         total: 800.25,
         transferNet: 3000,
+        adjustmentNet: 0,
         current: 3199.75,
         count: 1,
       },
       {
         short: "Nagad",
         opening: 500,
+        begin: 500,
         income: 0,
         total: 250,
         transferNet: 0,
+        adjustmentNet: 0,
         current: 250,
         count: 1,
       },

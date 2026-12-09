@@ -37,7 +37,7 @@ export default function ExpenseTypeBreakdown({
   );
 
   const openingByAccount = useMemo(
-    () => Object.fromEntries(data.accounts.map((a) => [a.id, a.opening])),
+    () => Object.fromEntries(data.accounts.map((a) => [a.id, a.begin])),
     [data.accounts],
   );
 
@@ -51,7 +51,7 @@ export default function ExpenseTypeBreakdown({
       // Begin − each expense type, in display order (largest first).
       return withRunningBalance(
         rows,
-        data.openingTotal,
+        data.beginTotal,
         (r) => r.displayAmount,
         openingByAccount,
         (r) => r.byAccount,
@@ -70,11 +70,18 @@ export default function ExpenseTypeBreakdown({
         };
       })
       .sort((a, b) => b.displayAmount - a.displayAmount || a.category.localeCompare(b.category));
-    return withRunningBalance(rows, selectedAccount.opening, (r) => r.displayAmount);
-  }, [data.rows, data.openingTotal, openingByAccount, selectedAccount]);
+    return withRunningBalance(rows, selectedAccount.begin, (r) => r.displayAmount);
+  }, [data.rows, data.beginTotal, openingByAccount, selectedAccount]);
 
   const showRunning = data.hasOpeningBalances;
-  const beginAmount = selectedAccount ? selectedAccount.opening : data.openingTotal;
+  // Beginning balance = month opening ± transfers between accounts
+  // (SCB → bKash adds to bKash's beginning balance and takes it from SCB's).
+  const beginAmount = selectedAccount ? selectedAccount.begin : data.beginTotal;
+  const openingAmount = selectedAccount ? selectedAccount.opening : data.openingTotal;
+  const transferAmount = selectedAccount ? selectedAccount.transferNet : data.transferNetTotal;
+  const hasTransfers = selectedAccount
+    ? selectedAccount.transferNet !== 0
+    : data.accounts.some((a) => a.transferNet !== 0);
   const expenseAmount = selectedAccount ? selectedAccount.total : data.total;
   const leftAfterExpenses = Math.round((beginAmount - expenseAmount) * 100) / 100;
   const balanceColor = (v: number) => (v < 0 ? "var(--expense)" : "var(--text)");
@@ -89,9 +96,9 @@ export default function ExpenseTypeBreakdown({
   const showIncomeRow = selectedAccount
     ? selectedAccount.income > 0
     : data.incomeTotal > 0;
-  const showTransferRow = selectedAccount
-    ? selectedAccount.transferNet !== 0
-    : data.accounts.some((a) => a.transferNet !== 0);
+  const showAdjustmentRow = selectedAccount
+    ? selectedAccount.adjustmentNet !== 0
+    : data.accounts.some((a) => a.adjustmentNet !== 0);
 
   return (
     <div className="space-y-3">
@@ -150,10 +157,20 @@ export default function ExpenseTypeBreakdown({
                       <div className="flex items-center justify-between gap-1 text-[var(--muted)]">
                         <span>Begin</span>
                         <span className="truncate font-semibold">
-                          <span className="sm:hidden">{formatBDTCompact(acct.opening)}</span>
-                          <span className="hidden sm:inline">{formatBDT(acct.opening)}</span>
+                          <span className="sm:hidden">{formatBDTCompact(acct.begin)}</span>
+                          <span className="hidden sm:inline">{formatBDT(acct.begin)}</span>
                         </span>
                       </div>
+                      {acct.transferNet !== 0 ? (
+                        <div className="flex items-center justify-between gap-1 text-[0.6rem] text-[var(--faint)]">
+                          <span>
+                            {formatBDTCompact(acct.opening)} {acct.transferNet > 0 ? "+" : "−"} xfer
+                          </span>
+                          <span className="truncate">
+                            {formatBDTCompact(Math.abs(acct.transferNet))}
+                          </span>
+                        </div>
+                      ) : null}
                       {acct.income > 0 ? (
                         <div className="flex items-center justify-between gap-1" style={{ color: "var(--income)" }}>
                           <span>In</span>
@@ -171,13 +188,13 @@ export default function ExpenseTypeBreakdown({
                           <span className="hidden sm:inline">{formatBDT(acct.total)}</span>
                         </span>
                       </div>
-                      {acct.transferNet !== 0 ? (
+                      {acct.adjustmentNet !== 0 ? (
                         <div className="flex items-center justify-between gap-1 text-[var(--muted)]">
-                          <span>Xfer</span>
+                          <span>Adj.</span>
                           <span className="truncate font-semibold">
-                            {acct.transferNet > 0 ? "+" : "−"}
-                            <span className="sm:hidden">{formatBDTCompact(Math.abs(acct.transferNet))}</span>
-                            <span className="hidden sm:inline">{formatBDT(Math.abs(acct.transferNet))}</span>
+                            {acct.adjustmentNet > 0 ? "+" : "−"}
+                            <span className="sm:hidden">{formatBDTCompact(Math.abs(acct.adjustmentNet))}</span>
+                            <span className="hidden sm:inline">{formatBDT(Math.abs(acct.adjustmentNet))}</span>
                           </span>
                         </div>
                       ) : null}
@@ -237,7 +254,14 @@ export default function ExpenseTypeBreakdown({
         <div className="card divide-y divide-[var(--border)] overflow-hidden">
           {showRunning ? (
             <div className="flex items-center justify-between gap-2 bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-bold">
-              <span>Beginning balance</span>
+              <span>
+                Beginning balance
+                {hasTransfers ? (
+                  <span className="block text-[0.68rem] font-normal text-[var(--muted)]">
+                    Opening {formatBDT(openingAmount)} {signedBDT(transferAmount)} transfers
+                  </span>
+                ) : null}
+              </span>
               <span className="tabular-nums">{formatBDT(beginAmount)}</span>
             </div>
           ) : null}
@@ -322,12 +346,12 @@ export default function ExpenseTypeBreakdown({
                     </span>
                   </div>
                 ) : null}
-                {showTransferRow ? (
+                {showAdjustmentRow ? (
                   <div className="flex items-center justify-between gap-2 text-[var(--muted)]">
-                    <span>Transfers / Adj.</span>
+                    <span>Adjustments</span>
                     <span className="font-semibold tabular-nums">
                       {signedBDT(
-                        selectedAccount ? selectedAccount.transferNet : data.transferNetTotal,
+                        selectedAccount ? selectedAccount.adjustmentNet : data.adjustmentNetTotal,
                       )}
                     </span>
                   </div>
@@ -384,17 +408,29 @@ export default function ExpenseTypeBreakdown({
                   <tr className="border-b border-[var(--border)] bg-[var(--surface-2)] font-bold">
                     <td className="px-4 py-2.5">
                       Beginning balance{" "}
-                      <span className="font-normal text-xs text-[var(--muted)]">(start of month)</span>
+                      <span className="font-normal text-xs text-[var(--muted)]">
+                        {hasTransfers ? "(opening ± transfers)" : "(start of month)"}
+                      </span>
                     </td>
                     {!selectedAccount
                       ? data.accounts.map((acct) => (
                           <td key={acct.id} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
-                            {formatBDT(acct.opening)}
+                            {formatBDT(acct.begin)}
+                            {acct.transferNet !== 0 ? (
+                              <span className="block text-[0.68rem] font-normal text-[var(--muted)]">
+                                {formatBDT(acct.opening)} {signedBDT(acct.transferNet)}
+                              </span>
+                            ) : null}
                           </td>
                         ))
                       : null}
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
                       {formatBDT(beginAmount)}
+                      {hasTransfers && transferAmount !== 0 ? (
+                        <span className="block text-[0.68rem] font-normal text-[var(--muted)]">
+                          {formatBDT(openingAmount)} {signedBDT(transferAmount)}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
                       {formatBDT(beginAmount)}
@@ -545,27 +581,27 @@ export default function ExpenseTypeBreakdown({
                       </tr>
                     ) : null}
 
-                    {showTransferRow ? (
+                    {showAdjustmentRow ? (
                       <tr className="border-t border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
-                        <td className="px-4 py-2.5">Transfers / Adjustments</td>
+                        <td className="px-4 py-2.5">Adjustments</td>
                         {!selectedAccount
                           ? data.accounts.map((acct) => (
                               <td
                                 key={acct.id}
                                 className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums"
                                 style={{
-                                  color: acct.transferNet !== 0 ? "var(--text)" : "var(--faint)",
+                                  color: acct.adjustmentNet !== 0 ? "var(--text)" : "var(--faint)",
                                 }}
                               >
-                                {acct.transferNet !== 0 ? signedBDT(acct.transferNet) : "—"}
+                                {acct.adjustmentNet !== 0 ? signedBDT(acct.adjustmentNet) : "—"}
                               </td>
                             ))
                           : null}
                         <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
                           {signedBDT(
                             selectedAccount
-                              ? selectedAccount.transferNet
-                              : data.transferNetTotal,
+                              ? selectedAccount.adjustmentNet
+                              : data.adjustmentNetTotal,
                           )}
                         </td>
                         <td />
@@ -582,7 +618,7 @@ export default function ExpenseTypeBreakdown({
                       <td className="px-4 py-3">
                         Current amount{" "}
                         <span className="font-normal text-xs text-[var(--muted)]">
-                          (Begin − Expenses + In ± Xfer)
+                          (Begin − Expenses + In ± Adj.)
                         </span>
                       </td>
                       {!selectedAccount
