@@ -133,3 +133,18 @@ export async function deleteTx(id: string) {
   const month = existing?.date ? String(existing.date).slice(0, 7) : "";
   redirect(month ? `/months?m=${month}` : "/transactions");
 }
+
+/** Delete from a list and stay on the current page (no redirect). */
+export async function deleteTxInPlace(id: string): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  if (!id) return { error: "Missing transaction." };
+
+  const { error } = await supabase.from("transactions").delete().eq("id", id);
+  if (error) return { error: error.message };
+  bustTxCache(user.id);
+  return {};
+}

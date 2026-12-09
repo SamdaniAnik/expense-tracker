@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 import DataTable, { type DataTableColumn } from "@/components/DataTable";
 import { formatBDT } from "@/lib/money";
+import { deleteTxInPlace } from "@/app/(app)/transactions/actions";
 
 export type ActivityRow = {
   id: string;
@@ -15,6 +18,39 @@ export type ActivityRow = {
   type: "income" | "expense";
   amount: number;
 };
+
+function DeleteTxButton({ row }: { row: ActivityRow }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const label = row.description || row.category || "this transaction";
+
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      title={error ?? `Delete ${label}`}
+      onClick={() => {
+        if (!window.confirm(`Delete "${label}" (${formatBDT(row.amount)})? This cannot be undone.`)) {
+          return;
+        }
+        setError(null);
+        start(async () => {
+          const res = await deleteTxInPlace(row.id);
+          if (res.error) {
+            setError(res.error);
+            window.alert(`Could not delete: ${res.error}`);
+          } else {
+            router.refresh();
+          }
+        });
+      }}
+      className="rounded-md px-2 py-1 text-xs font-semibold text-[var(--expense)] hover:bg-[var(--expense-soft)] disabled:opacity-50"
+    >
+      {pending ? "Deleting…" : "Delete"}
+    </button>
+  );
+}
 
 export default function ActivityTable({ rows }: { rows: ActivityRow[] }) {
   const columns: DataTableColumn<ActivityRow>[] = [
@@ -102,6 +138,14 @@ export default function ActivityTable({ rows }: { rows: ActivityRow[] }) {
         </Link>
       ),
     },
+    {
+      id: "actions",
+      header: "",
+      align: "right",
+      sortable: false,
+      width: "5.5rem",
+      cell: (r) => <DeleteTxButton row={r} />,
+    },
   ];
 
   return (
@@ -111,7 +155,7 @@ export default function ActivityTable({ rows }: { rows: ActivityRow[] }) {
       getRowId={(r) => r.id}
       empty="No transactions match your search."
       pageSize={25}
-      minWidth="36rem"
+      minWidth="40rem"
       showSearch={false}
       toolbarExtra={
         <span className="text-xs font-semibold text-[var(--muted)]">
