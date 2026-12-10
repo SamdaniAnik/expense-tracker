@@ -1,12 +1,13 @@
 import { accountKeyFromName } from "./account-key";
 import { fromCents, toCents } from "./money";
-import type { Account, Transaction } from "./types";
+import { ACCOUNT_TYPE_LABEL, type Account, type AccountType, type Transaction } from "./types";
 
 export interface ExpenseBreakdownAccount {
   id: string;
   name: string;
   shortName: string;
   key: string;
+  type: AccountType;
   /** Month's opening balance as recorded (before transfers). */
   opening: number;
   /** Net inter-account transfers: + received from another account, − sent to another account. */
@@ -265,6 +266,7 @@ export function buildExpenseBreakdown(
       name: a.name,
       shortName: shortAccountLabel(a.name),
       key: accountKeyFromName(a.name),
+      type: a.type,
       opening: fromCents(openingCents),
       transferNet: fromCents(xferCents),
       begin: fromCents(beginCents),
@@ -314,39 +316,94 @@ export function buildExpenseBreakdown(
   };
 }
 
-export interface ExpenseTypeEntry {
+export interface AccountTypeBalance {
+  type: AccountType;
+  label: string;
+  /** Account names of this type, in breakdown order. */
+  accounts: string[];
+  /** Month's beginning balance (opening + transfers) for every account of this type. */
+  begin: number;
+  income: number;
+  expense: number;
+  adjustmentNet: number;
+  /** Current balance up to date (begin + income − expense ± adjustments, or closing override). */
+  current: number;
+}
+
+const ACCOUNT_TYPE_ORDER: AccountType[] = ["bank", "mobile", "cash"];
+
+/** Roll a month's per-account breakdown up by account type (Bank, Mobile wallet, Cash). */
+export function buildAccountTypeBalances(data: ExpenseBreakdown): AccountTypeBalance[] {
+  const byType = new Map<AccountType, { names: string[]; b: number; i: number; e: number; a: number; c: number }>();
+  for (const acc of data.accounts) {
+    let g = byType.get(acc.type);
+    if (!g) {
+      g = { names: [], b: 0, i: 0, e: 0, a: 0, c: 0 };
+      byType.set(acc.type, g);
+    }
+    g.names.push(acc.shortName);
+    g.b += toCents(acc.begin);
+    g.i += toCents(acc.income);
+    g.e += toCents(acc.total);
+    g.a += toCents(acc.adjustmentNet);
+    g.c += toCents(acc.current);
+  }
+  return [...byType.entries()]
+    .sort(([a], [b]) => ACCOUNT_TYPE_ORDER.indexOf(a) - ACCOUNT_TYPE_ORDER.indexOf(b))
+    .map(([type, g]) => ({
+      type,
+      label: ACCOUNT_TYPE_LABEL[type] ?? type,
+      accounts: g.names,
+      begin: fromCents(g.b),
+      income: fromCents(g.i),
+      expense: fromCents(g.e),
+      adjustmentNet: fromCents(g.a),
+      current: fromCents(g.c),
+    }));
+}
+
+export interface AccountTypeEntry {
   id: string;
   date: string;
   description: string;
+  category: string;
   account: string;
+  type: "income" | "expense";
   amount: number;
 }
 
 /**
- * A month's expense entries grouped by lower-cased expense type, using the same
- * rules as buildExpenseBreakdown (blank category → "other"; transfers and
- * Adjustments excluded).
+ * A month's income and expense entries grouped by account type, newest first.
+ * Inter-account transfers are left out (they are already in the beginning balance);
+ * reconciliation Adjustments are kept, since they move the current balance.
  */
-export function buildExpenseTypeEntries(
+export function buildAccountTypeEntries(
   txns: Pick<
     Transaction,
     "id" | "date" | "description" | "account_id" | "type" | "amount" | "category" | "is_transfer"
   >[],
-  accountName: Map<string, string>,
-): Record<string, ExpenseTypeEntry[]> {
-  const out: Record<string, ExpenseTypeEntry[]> = {};
+  accounts: Pick<Account, "id" | "name" | "type">[],
+): Partial<Record<AccountType, AccountTypeEntry[]>> {
+  const accById = new Map(accounts.map((a) => [a.id, a]));
+  const out: Partial<Record<AccountType, AccountTypeEntry[]>> = {};
   for (const t of txns) {
-    const cat = (t.category ?? "").trim();
-    if (t.type !== "expense" || t.is_transfer || cat.toLowerCase() === "adjustment") continue;
+    if (t.is_transfer) continue;
+    const acc = accById.get(t.account_id);
+    if (!acc) continue;
     const cents = toCents(Number(t.amount) || 0);
     if (cents <= 0) continue;
-    (out[(cat || "Other").toLowerCase()] ??= []).push({
+    (out[acc.type] ??= []).push({
       id: t.id,
       date: t.date,
       description: t.description || "",
-      account: accountName.get(t.account_id) ?? "—",
+      category: (t.category ?? "").trim(),
+      account: shortAccountLabel(acc.name),
+      type: t.type,
       amount: fromCents(cents),
     });
+  }
+  for (const list of Object.values(out)) {
+    list!.sort((a, b) => b.date.localeCompare(a.date));
   }
   return out;
 }

@@ -12,12 +12,12 @@ import {
   toOverrideMap,
 } from "@/lib/balances";
 import { getAllExcelMonthSummaries } from "@/lib/month-summaries";
-import { buildExpenseBreakdown, buildExpenseTypeEntries } from "@/lib/expense-breakdown";
+import { buildExpenseBreakdown, buildAccountTypeEntries } from "@/lib/expense-breakdown";
 import { formatBDT } from "@/lib/money";
 import { Empty } from "@/components/ui";
 import TxFilters from "@/components/TxFilters";
 import ActivityTable from "@/components/ActivityTable";
-import ExpenseTypeBalances from "@/components/ExpenseTypeBalances";
+import AccountTypeBalances from "@/components/AccountTypeBalances";
 import Pager from "@/components/Pager";
 
 const PAGE_SIZE = 25;
@@ -74,7 +74,7 @@ export default async function TransactionsPage({
 
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
 
-  const entriesByType = buildExpenseTypeEntries(breakdownTxns, accountName);
+  const entriesByType = buildAccountTypeEntries(breakdownTxns, accounts);
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
@@ -98,7 +98,7 @@ export default async function TransactionsPage({
         />
       </div>
 
-      <ExpenseTypeBalances
+      <AccountTypeBalances
         data={expenseBreakdown}
         entriesByType={entriesByType}
         monthLabel={breakdownLabel}

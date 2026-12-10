@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { buildExpenseBreakdown, withRunningBalance } from "./expense-breakdown";
+import {
+  buildAccountTypeBalances,
+  buildAccountTypeEntries,
+  buildExpenseBreakdown,
+  withRunningBalance,
+} from "./expense-breakdown";
 
 const accounts = [
   { id: "bkash", name: "bKash", type: "mobile" as const, archived: false, sort_order: 2 },
@@ -188,5 +193,34 @@ describe("withRunningBalance", () => {
       [1000, 3500],
       [500, 3000],
     ]);
+  });
+});
+
+describe("account type balances", () => {
+  const txns = [
+    { id: "1", date: "2026-12-02", description: "Rent", account_id: "scb", type: "expense" as const, amount: 15000, category: "Rent", is_transfer: false },
+    { id: "2", date: "2026-12-05", description: "Salary", account_id: "scb", type: "income" as const, amount: 50000, category: "Salary", is_transfer: false },
+    { id: "3", date: "2026-12-03", description: "Lunch", account_id: "bkash", type: "expense" as const, amount: 300, category: "Food", is_transfer: false },
+    { id: "4", date: "2026-12-04", description: "Top up", account_id: "nagad", type: "expense" as const, amount: 200, category: "Recharge", is_transfer: false },
+    { id: "5", date: "2026-12-06", description: "Move", account_id: "scb", type: "expense" as const, amount: 1000, category: "Transfer", is_transfer: true },
+    { id: "6", date: "2026-12-06", description: "Move", account_id: "cash", type: "income" as const, amount: 1000, category: "Transfer", is_transfer: true },
+  ];
+  const openings = { scb: 75000, bkash: 1000, nagad: 500, cash: 4500 };
+
+  it("rolls accounts up by type from the month's beginning balance", () => {
+    const res = buildAccountTypeBalances(buildExpenseBreakdown(accounts, txns, openings));
+    expect(res.map((r) => r.type)).toEqual(["bank", "mobile", "cash"]);
+    const [bank, mobile, cash] = res;
+    expect(bank).toMatchObject({ begin: 74000, income: 50000, expense: 15000, current: 109000 });
+    expect(mobile).toMatchObject({ begin: 1500, income: 0, expense: 500, current: 1000 });
+    expect(mobile.accounts).toEqual(["bKash", "Nagad"]);
+    expect(cash).toMatchObject({ begin: 5500, current: 5500 });
+  });
+
+  it("lists each type's income and expenses newest first, without transfers", () => {
+    const res = buildAccountTypeEntries(txns, accounts);
+    expect(res.bank?.map((e) => e.id)).toEqual(["2", "1"]);
+    expect(res.mobile?.map((e) => e.id)).toEqual(["4", "3"]);
+    expect(res.cash).toBeUndefined();
   });
 });

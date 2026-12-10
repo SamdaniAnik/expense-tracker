@@ -14,11 +14,11 @@ import {
   toOverrideMap,
 } from "@/lib/balances";
 import { getAllExcelMonthSummaries } from "@/lib/month-summaries";
-import { buildExpenseBreakdown, buildExpenseTypeEntries } from "@/lib/expense-breakdown";
+import { buildExpenseBreakdown, buildAccountTypeEntries } from "@/lib/expense-breakdown";
 import { StatTile, Empty } from "@/components/ui";
 import MonthJump from "@/components/MonthJump";
 import MonthLedgerTable from "@/components/MonthLedgerTable";
-import ExpenseTypeBalances from "@/components/ExpenseTypeBalances";
+import AccountTypeBalances from "@/components/AccountTypeBalances";
 import {
   EditBeginningBalanceButton,
   type BeginningAccountItem,
@@ -191,9 +191,9 @@ export default async function MonthsPage({
         />
       </div>
 
-      <ExpenseTypeBalances
+      <AccountTypeBalances
         data={expenseBreakdown}
-        entriesByType={buildExpenseTypeEntries(monthTxnsRaw, accountName)}
+        entriesByType={buildAccountTypeEntries(monthTxnsRaw, accounts)}
         monthLabel={label}
         className="mt-4"
       />
