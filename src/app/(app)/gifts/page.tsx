@@ -1,31 +1,28 @@
 import Link from "next/link";
-import { getGiftEntries, giftCashTotal, giftExpenseTotal, GIFT_LIST_LABEL } from "@/lib/gifts";
+import {
+  getGiftEntries,
+  giftCashTotal,
+  giftExpenseTotal,
+  GIFT_LISTS,
+  GIFT_LIST_BLURB,
+  GIFT_LIST_LABEL,
+} from "@/lib/gifts";
 import { formatBDT } from "@/lib/money";
 
 export default async function GiftsIndexPage() {
-  const [biyer, babur] = await Promise.all([
-    getGiftEntries("biyer"),
-    getGiftEntries("babur"),
-  ]);
+  const lists = await Promise.all(GIFT_LISTS.map((list) => getGiftEntries(list)));
 
-  const cards = [
-    {
-      list: "biyer" as const,
-      href: "/gifts/biyer",
-      blurb: "Wedding gift register from the spreadsheet",
-      gifts: biyer.filter((e) => e.kind === "gift"),
-      cash: giftCashTotal(biyer),
-      spent: giftExpenseTotal(biyer),
-    },
-    {
-      list: "babur" as const,
-      href: "/gifts/babur",
-      blurb: "Baby gift register from the spreadsheet",
-      gifts: babur.filter((e) => e.kind === "gift"),
-      cash: giftCashTotal(babur),
-      spent: giftExpenseTotal(babur),
-    },
-  ];
+  const cards = GIFT_LISTS.map((list, i) => {
+    const entries = lists[i];
+    return {
+      list,
+      href: `/gifts/${list}`,
+      blurb: GIFT_LIST_BLURB[list],
+      gifts: entries.filter((e) => e.kind === "gift"),
+      cash: giftCashTotal(entries),
+      spent: giftExpenseTotal(entries),
+    };
+  });
 
   return (
     <div>
@@ -33,7 +30,7 @@ export default async function GiftsIndexPage() {
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--primary)]">Registers</p>
         <h1 className="mt-1 text-3xl font-extrabold tracking-tight">Gift lists</h1>
         <p className="mt-0.5 text-sm text-[var(--muted)]">
-          Separate from the monthly ledger — Biyer Gift and Babur Gift sheets.
+          Separate from the monthly ledger — Biyer, Babur and Sumaiya gift registers.
         </p>
       </div>
 
@@ -42,7 +39,7 @@ export default async function GiftsIndexPage() {
           <Link
             key={c.list}
             href={c.href}
-            className={`card card-hover rise group block p-5 ${i === 1 ? "rise-1" : ""}`}
+            className={`card card-hover rise group block p-5 ${i % 2 === 1 ? "rise-1" : ""}`}
           >
             <div className="flex items-center gap-3">
               <span
@@ -84,7 +81,7 @@ export default async function GiftsIndexPage() {
         ))}
       </div>
 
-      {biyer.length === 0 && babur.length === 0 ? (
+      {lists.every((l) => l.length === 0) ? (
         <p className="mt-6 text-sm text-[var(--muted)]">
           No gift rows yet. Run{" "}
           <code className="rounded bg-[var(--surface-2)] px-1.5 py-0.5 text-xs">supabase/gifts.sql</code>{" "}

@@ -1,7 +1,12 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 
-export type GiftList = "biyer" | "babur";
+export const GIFT_LISTS = ["biyer", "babur", "sumaiya"] as const;
+export type GiftList = (typeof GIFT_LISTS)[number];
+
+export function isGiftList(v: string): v is GiftList {
+  return (GIFT_LISTS as readonly string[]).includes(v);
+}
 export type GiftKind = "gift" | "meta" | "expense";
 
 export interface GiftEntry {
@@ -19,6 +24,13 @@ export interface GiftEntry {
 export const GIFT_LIST_LABEL: Record<GiftList, string> = {
   biyer: "Biyer Gift",
   babur: "Babur Gift",
+  sumaiya: "Sumaiya Gift",
+};
+
+export const GIFT_LIST_BLURB: Record<GiftList, string> = {
+  biyer: "Wedding gift register from the spreadsheet",
+  babur: "Baby gift register from the spreadsheet",
+  sumaiya: "Gifts for Sumaiya",
 };
 
 export const getGiftEntries = cache(async (list: GiftList): Promise<GiftEntry[]> => {

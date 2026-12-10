@@ -69,7 +69,7 @@ create policy "transactions_owner" on public.transactions
 create table if not exists public.gift_entries (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
-  list text not null check (list in ('biyer', 'babur')),
+  list text not null check (list in ('biyer', 'babur', 'sumaiya')),
   name text not null,
   amount numeric(14, 2),
   item text,

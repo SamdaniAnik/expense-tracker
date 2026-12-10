@@ -3,10 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import type { GiftList } from "@/lib/gifts";
+import { isGiftList, type GiftList } from "@/lib/gifts";
 
 function parseList(v: string): GiftList | null {
-  return v === "biyer" || v === "babur" ? v : null;
+  return isGiftList(v) ? v : null;
 }
 
 export async function addGift(formData: FormData) {

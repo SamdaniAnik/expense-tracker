@@ -6,16 +6,12 @@ import {
   giftExpenseTotal,
   giftItemCount,
   GIFT_LIST_LABEL,
-  type GiftList,
+  isGiftList,
 } from "@/lib/gifts";
 import { formatBDT } from "@/lib/money";
 import { Empty } from "@/components/ui";
 import GiftAddForm from "@/components/GiftAddForm";
 import GiftTable from "@/components/GiftTable";
-
-function isList(v: string): v is GiftList {
-  return v === "biyer" || v === "babur";
-}
 
 export default async function GiftListPage({
   params,
@@ -23,7 +19,7 @@ export default async function GiftListPage({
   params: Promise<{ list: string }>;
 }) {
   const { list: raw } = await params;
-  if (!isList(raw)) notFound();
+  if (!isGiftList(raw)) notFound();
   const list = raw;
 
   const entries = await getGiftEntries(list);
